@@ -207,6 +207,66 @@ export function seedIfEmpty(db: DatabaseSync) {
       createdAt,
     );
 
+    const brief = db.prepare(
+      "UPDATE customers SET next_touch_date = ?, goal = ?, value_blocker = ?, renewal_story = ?, next_step = ? WHERE id = ?",
+    );
+    brief.run(
+      isoDaysFromToday(1),
+      "Renew at the current amount with the sponsor back in the room.",
+      "Usage dipped after the last release.",
+      "Best case until Morgan replies to the usage summary.",
+      "Send the usage summary before the executive call.",
+      "cust_northwind",
+    );
+    brief.run(
+      isoDaysFromToday(4),
+      "Hold the commit and open the expansion on the QBR.",
+      "",
+      "Commit. The second team is live and Priya wants a case study.",
+      "Confirm the expansion amount on the QBR.",
+      "cust_acme",
+    );
+    brief.run(
+      isoDaysFromToday(-3),
+      "Learn whether Globex will renew after the missed date.",
+      "The renewal date passed with no commercial conversation.",
+      "Pipeline until Sam says they will renew.",
+      "Ask Sam for a yes or a churn reason.",
+      "cust_globex",
+    );
+
+    const closePlan = db.prepare(
+      "UPDATE renewals SET close_blocker = ?, decision_maker = ?, commercial_step = ?, commercial_step_date = ? WHERE id = ?",
+    );
+    closePlan.run("Sponsor has not replied.", "Morgan Hale", "Send the usage summary", isoDaysFromToday(2), "ren_northwind");
+    closePlan.run("", "Priya Shah", "Confirm the expansion on the QBR", isoDaysFromToday(4), "ren_acme");
+    closePlan.run("Renewal date has passed.", "Sam Ortiz", "Ask whether they will renew", isoDaysFromToday(0), "ren_globex");
+
+    db.prepare("UPDATE meetings SET contact_id = ? WHERE id = ?").run("ct_northwind", "mtg_northwind_past");
+    db.prepare("UPDATE meetings SET contact_id = ? WHERE id = ?").run("ct_northwind_exec", "mtg_northwind_next");
+
+    const insertEmail = db.prepare(
+      "INSERT INTO emails (id, customer_id, external_id, subject, from_address, sent_at, snippet) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    );
+    insertEmail.run(
+      "mail_northwind_exec",
+      "cust_northwind",
+      "seed-northwind-exec",
+      "Re: renewal check-in",
+      "morgan.hale@northwind.example",
+      isoDaysFromToday(-40),
+      "Morgan asked to move the sponsor review.",
+    );
+    insertEmail.run(
+      "mail_globex",
+      "cust_globex",
+      "seed-globex",
+      "Checking in",
+      "sam@globex.example",
+      isoDaysFromToday(-40),
+      "Sam has not answered the renewal note.",
+    );
+
     db.exec("COMMIT");
   } catch (error) {
     db.exec("ROLLBACK");

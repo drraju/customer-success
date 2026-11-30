@@ -171,6 +171,16 @@ CREATE TABLE IF NOT EXISTS audit_log (
   detail TEXT NOT NULL DEFAULT '',
   at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS renewal_checks (
+  id TEXT PRIMARY KEY,
+  renewal_id TEXT NOT NULL REFERENCES renewals(id) ON DELETE CASCADE,
+  window_days INTEGER NOT NULL,
+  label TEXT NOT NULL,
+  done INTEGER NOT NULL DEFAULT 0,
+  task_id TEXT,
+  UNIQUE(renewal_id, window_days, label)
+);
 `;
 
 function backfillContacts(db: DatabaseSync) {
@@ -209,6 +219,17 @@ export function getDb() {
     ensureColumn(db, "tasks", "assignee_id", "TEXT");
     ensureColumn(db, "meetings", "external_uid", "TEXT");
     ensureColumn(db, "meetings", "source", "TEXT NOT NULL DEFAULT 'manual'");
+    ensureColumn(db, "meetings", "contact_id", "TEXT");
+    ensureColumn(db, "customers", "next_touch_date", "TEXT");
+    ensureColumn(db, "customers", "goal", "TEXT NOT NULL DEFAULT ''");
+    ensureColumn(db, "customers", "value_blocker", "TEXT NOT NULL DEFAULT ''");
+    ensureColumn(db, "customers", "renewal_story", "TEXT NOT NULL DEFAULT ''");
+    ensureColumn(db, "customers", "next_step", "TEXT NOT NULL DEFAULT ''");
+    ensureColumn(db, "contacts", "left_on", "TEXT");
+    ensureColumn(db, "renewals", "close_blocker", "TEXT NOT NULL DEFAULT ''");
+    ensureColumn(db, "renewals", "decision_maker", "TEXT NOT NULL DEFAULT ''");
+    ensureColumn(db, "renewals", "commercial_step", "TEXT NOT NULL DEFAULT ''");
+    ensureColumn(db, "renewals", "commercial_step_date", "TEXT");
     db.exec("CREATE UNIQUE INDEX IF NOT EXISTS meetings_external_uid ON meetings(external_uid) WHERE external_uid IS NOT NULL");
     backfillContacts(db);
     db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(new Date().toISOString());

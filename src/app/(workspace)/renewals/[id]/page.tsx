@@ -46,6 +46,18 @@ export default async function RenewalEditPage({ params }: { params: Promise<{ id
           <Field label="Notes" wide>
             <textarea name="notes" defaultValue={renewal.notes} />
           </Field>
+          <Field label="Blocker" wide>
+            <input name="closeBlocker" defaultValue={renewal.closeBlocker} placeholder="What is in the way of the signature" />
+          </Field>
+          <Field label="Decision maker">
+            <input name="decisionMaker" defaultValue={renewal.decisionMaker} />
+          </Field>
+          <Field label="Next commercial step">
+            <input name="commercialStep" defaultValue={renewal.commercialStep} />
+          </Field>
+          <Field label="Step date">
+            <input name="commercialStepDate" type="date" defaultValue={renewal.commercialStepDate ?? ""} />
+          </Field>
           <div className="form-actions wide">
             <button className="btn primary" type="submit">
               Save renewal

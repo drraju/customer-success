@@ -27,7 +27,9 @@ Guidance for coding agents in this repository. The product is a single Dockerize
 - Closed won starts the next renewal one year later and moves the account renewal date. Closed lost sets the account stage to Churned, clears the renewal date, and Home leaves that account out of the active book.
 - Contacts are the people on an account. The primary contact is copied onto `customers.primary_contact` and `customers.contact_email`. Calendar and mail matching uses every contact email.
 - New accounts start with the six phases in `PHASES`. Seed accounts are Northwind, Acme, and Globex. The UI can delete them.
-- Home **Needs a touch** is at-risk or inside-30-day accounts whose last meeting was concerned, missing, or older than 21 days. A meeting can create a follow-up task from its next steps. Notes and `audit_log` are the account record.
+- Home **Touches** lists accounts whose `next_touch_date` is today or within six days, including overdue dates. Logging a meeting can set that date. **Needs a touch** is at-risk or inside-30-day accounts whose last meeting was concerned, missing, or older than 21 days, plus a champion or executive sponsor who left or has had no meeting or email in 21 days. A new account is quiet for 21 days before a missing stakeholder touch becomes an alert. Those stakeholder alerts use the factors Champion and Executive sponsor. They do not change the five health factors.
+- The account brief is `goal`, `value_blocker`, `renewal_story`, and `next_step`. An open renewal's close plan is `close_blocker`, `decision_maker`, `commercial_step`, and `commercial_step_date`. Inside 90 days, `RENEWAL_CHECKLIST` is stored on `renewal_checks`. Marking a step done creates a task due in 7 days.
+- A meeting can create a follow-up task from its next steps. Notes and `audit_log` are the account record. Renewals **This week** reads audit rows for stage, forecast, and close-plan changes from the last 7 days.
 - Do not add a rules engine, score builder, surveys, product-usage analytics, people maps, journey automation, AI, or CRM sync.
 
 ## Data and git

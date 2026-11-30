@@ -4,7 +4,7 @@ import { Options, PageIntro, Pill, riskTone } from "@/components/ui";
 import { updateRenewalStage } from "@/lib/actions";
 import { FORECASTS, RENEWAL_STAGES, isClosedRenewal } from "@/lib/constants";
 import { formatDate, formatDays, formatMoney } from "@/lib/dates";
-import { listRenewals } from "@/lib/queries";
+import { forecastMovement, listRenewals } from "@/lib/queries";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +13,7 @@ export default async function RenewalsPage({ searchParams }: { searchParams: Pro
   const view = params.view === "list" ? "list" : "board";
   const owner = params.owner ?? "";
   const renewals = listRenewals().filter((renewal) => !owner || renewal.customerOwnerId === owner);
+  const week = forecastMovement(owner);
   const upcoming = renewals.filter(
     (renewal) => !isClosedRenewal(renewal.stage) && ["Overdue", "Next 30 days", "Next 90 days"].includes(renewal.renewalWindow),
   );
@@ -21,7 +22,7 @@ export default async function RenewalsPage({ searchParams }: { searchParams: Pro
     <>
       <PageIntro
         title="Renewals"
-        lede="Review the forecast, then move a deal by changing its stage. Closed won starts the next term one year later. Closed lost marks the account churned."
+        lede="Review the forecast and what moved this week, then move a deal by changing its stage. Closed won starts the next term one year later. Closed lost marks the account churned."
       />
       <div className="view-switch">
         <Link className={view === "board" ? "active" : undefined} href={owner ? `/renewals?owner=${encodeURIComponent(owner)}` : "/renewals"}>
@@ -51,6 +52,20 @@ export default async function RenewalsPage({ searchParams }: { searchParams: Pro
           );
         })}
       </section>
+      <section className="card">
+        <h2>This week</h2>
+        {week.moves.length === 0 ? <p className="empty">No stage, forecast, or close-plan changes in the last 7 days.</p> : null}
+        {week.moves.map((move) => (
+          <Link className="row-link" key={move.id} href={`/customers/${move.customerId}?tab=renewal`}>
+            <strong>{move.customerName}</strong>
+            <span>
+              {move.action}. {move.detail}
+            </span>
+            <span>{formatDate(move.at)}</span>
+          </Link>
+        ))}
+        {week.quiet.length > 0 ? <p className="muted">Open deals with no update: {week.quiet.map((renewal) => renewal.customerName).join(", ")}.</p> : null}
+      </section>
       {view === "board" ? (
         <div className="board">
           {RENEWAL_STAGES.map((stage) => {
@@ -66,6 +81,12 @@ export default async function RenewalsPage({ searchParams }: { searchParams: Pro
                       <strong>{renewal.customerName}</strong>
                     </Link>
                     <div className="money">{formatMoney(renewal.amount)}</div>
+                    {renewal.commercialStep ? (
+                      <p className="meta">
+                        {renewal.commercialStep}
+                        {renewal.commercialStepDate ? ` · ${formatDate(renewal.commercialStepDate)}` : ""}
+                      </p>
+                    ) : null}
                     <p className={renewal.renewalWindow === "Overdue" ? "meta overdue" : "meta"}>
                       {formatDate(renewal.renewalDate)} · {formatDays(renewal.daysToRenewal)}
                       {renewal.customerOwnerName ? ` · ${renewal.customerOwnerName}` : ""}

@@ -3,6 +3,7 @@ import "server-only";
 import { getDb } from "@/lib/db";
 import { daysUntil, renewalWindow, todayIso, isoDaysFromToday } from "@/lib/dates";
 import { syncAlerts } from "@/lib/alerts";
+import { stakeholderSignals, syncStakeholderAlerts } from "@/lib/stakeholders";
 import { calculateHealth, type HealthFactor } from "@/lib/health";
 import {
   HEALTH,
@@ -21,6 +22,7 @@ import {
   type WinType,
   type MeetingType,
   type ContactRole,
+  RENEWAL_CHECKLIST,
   isClosedRenewal,
 } from "@/lib/constants";
 
@@ -35,6 +37,7 @@ export type Customer = {
   contactEmail: string;
   ownerId: string | null;
   ownerName: string | null;
+  nextTouchDate: string | null;
   daysToRenewal: number | null;
   renewalWindow: RenewalWindow;
   healthFactors: HealthFactor[];
@@ -51,6 +54,10 @@ export type Renewal = {
   forecast: Forecast;
   renewalDate: string | null;
   notes: string;
+  closeBlocker: string;
+  decisionMaker: string;
+  commercialStep: string;
+  commercialStepDate: string | null;
   customerOwnerId: string | null;
   customerOwnerName: string | null;
   daysToRenewal: number | null;
@@ -78,6 +85,7 @@ export type Meeting = {
   outcome: string;
   nextSteps: string;
   source: "manual" | "calendar";
+  contactName: string | null;
 };
 
 export type Win = {
@@ -113,6 +121,8 @@ export type Contact = {
   email: string;
   role: ContactRole;
   isPrimary: boolean;
+  leftOn: string | null;
+  lastTouch: string | null;
 };
 
 export type TimelineItem = {
@@ -134,6 +144,7 @@ type CustomerRow = {
   contact_email: string;
   owner_id: string | null;
   owner_name: string | null;
+  next_touch_date: string | null;
 };
 
 function mapCustomer(row: CustomerRow): Customer {
@@ -148,6 +159,7 @@ function mapCustomer(row: CustomerRow): Customer {
     contactEmail: row.contact_email,
     ownerId: row.owner_id,
     ownerName: row.owner_name,
+    nextTouchDate: row.next_touch_date,
     daysToRenewal: row.renewal_date ? daysUntil(row.renewal_date) : null,
     renewalWindow: renewalWindow(row.renewal_date),
     healthFactors: [],
@@ -200,6 +212,7 @@ function withHealth(customers: Customer[]) {
     return { ...customer, health: snapshot.health, healthFactors: snapshot.factors };
   });
   syncAlerts(result);
+  syncStakeholderAlerts(result.map((customer) => customer.id));
   return result;
 }
 
@@ -211,7 +224,7 @@ export function listCustomers(filters: { q?: string; health?: string; stage?: st
   const rows = getDb()
     .prepare(
       `SELECT c.id, c.name, c.health, c.stage, c.arr, c.renewal_date, c.primary_contact, c.contact_email,
-              c.owner_id, u.name AS owner_name
+              c.owner_id, u.name AS owner_name, c.next_touch_date
        FROM customers c
        LEFT JOIN users u ON u.id = c.owner_id
        WHERE (? = '' OR c.name LIKE '%' || ? || '%' COLLATE NOCASE)
@@ -231,7 +244,7 @@ export function getCustomer(id: string) {
   const row = getDb()
     .prepare(
       `SELECT c.id, c.name, c.health, c.stage, c.arr, c.renewal_date, c.primary_contact, c.contact_email,
-              c.owner_id, u.name AS owner_name
+              c.owner_id, u.name AS owner_name, c.next_touch_date
        FROM customers c
        LEFT JOIN users u ON u.id = c.owner_id
        WHERE c.id = ?`,
@@ -241,9 +254,10 @@ export function getCustomer(id: string) {
 }
 
 export function listContacts(customerId: string): Contact[] {
+  const today = todayIso();
   const rows = getDb()
     .prepare(
-      `SELECT id, customer_id, name, email, role, is_primary
+      `SELECT id, customer_id, name, email, role, is_primary, left_on
        FROM contacts WHERE customer_id = ?
        ORDER BY is_primary DESC, name COLLATE NOCASE`,
     )
@@ -254,22 +268,48 @@ export function listContacts(customerId: string): Contact[] {
     email: string;
     role: ContactRole;
     is_primary: number;
+    left_on: string | null;
   }>;
-  return rows.map((row) => ({
-    id: row.id,
-    customerId: row.customer_id,
-    name: row.name,
-    email: row.email,
-    role: row.role,
-    isPrimary: row.is_primary === 1,
-  }));
+  const meetingTouch = new Map(
+    (
+      getDb()
+        .prepare("SELECT contact_id, MAX(meeting_date) AS last_date FROM meetings WHERE customer_id = ? AND contact_id IS NOT NULL AND meeting_date <= ? GROUP BY contact_id")
+        .all(customerId, today) as Array<{ contact_id: string; last_date: string }>
+    ).map((row) => [row.contact_id, row.last_date]),
+  );
+  const emailTouch = new Map(
+    (
+      getDb()
+        .prepare(
+          `SELECT lower(from_address) AS email, MAX(substr(sent_at, 1, 10)) AS last_date
+           FROM emails WHERE customer_id = ? AND from_address != '' GROUP BY lower(from_address)`,
+        )
+        .all(customerId) as Array<{ email: string; last_date: string }>
+    ).map((row) => [row.email, row.last_date]),
+  );
+  return rows.map((row) => {
+    const meeting = meetingTouch.get(row.id) ?? null;
+    const email = row.email ? (emailTouch.get(row.email.toLowerCase()) ?? null) : null;
+    const lastTouch = meeting && email ? (meeting > email ? meeting : email) : (meeting ?? email);
+    return {
+      id: row.id,
+      customerId: row.customer_id,
+      name: row.name,
+      email: row.email,
+      role: row.role,
+      isPrimary: row.is_primary === 1,
+      leftOn: row.left_on,
+      lastTouch,
+    };
+  });
 }
 
 export function listRenewals() {
   const rows = getDb()
     .prepare(
       `SELECT r.id, r.customer_id, c.name AS customer_name, r.name, r.amount, r.stage, r.risk,
-              r.forecast, r.renewal_date, r.notes, c.owner_id AS customer_owner_id, u.name AS customer_owner_name
+              r.forecast, r.renewal_date, r.notes, r.close_blocker, r.decision_maker, r.commercial_step,
+              r.commercial_step_date, c.owner_id AS customer_owner_id, u.name AS customer_owner_name
        FROM renewals r
        JOIN customers c ON c.id = r.customer_id
        LEFT JOIN users u ON u.id = c.owner_id
@@ -286,6 +326,10 @@ export function listRenewals() {
     forecast: Forecast;
     renewal_date: string | null;
     notes: string;
+    close_blocker: string;
+    decision_maker: string;
+    commercial_step: string;
+    commercial_step_date: string | null;
     customer_owner_id: string | null;
     customer_owner_name: string | null;
   }>;
@@ -300,6 +344,10 @@ export function listRenewals() {
     forecast: row.forecast,
     renewalDate: row.renewal_date,
     notes: row.notes,
+    closeBlocker: row.close_blocker,
+    decisionMaker: row.decision_maker,
+    commercialStep: row.commercial_step,
+    commercialStepDate: row.commercial_step_date,
     customerOwnerId: row.customer_owner_id,
     customerOwnerName: row.customer_owner_name,
     daysToRenewal: row.renewal_date ? daysUntil(row.renewal_date) : null,
@@ -309,6 +357,92 @@ export function listRenewals() {
 
 export function getRenewal(id: string) {
   return listRenewals().find((renewal) => renewal.id === id) ?? null;
+}
+
+export type AccountBrief = {
+  goal: string;
+  valueBlocker: string;
+  renewalStory: string;
+  nextStep: string;
+};
+
+export function getAccountBrief(id: string): AccountBrief {
+  const row = getDb().prepare("SELECT goal, value_blocker, renewal_story, next_step FROM customers WHERE id = ?").get(id) as
+    | { goal: string; value_blocker: string; renewal_story: string; next_step: string }
+    | undefined;
+  return {
+    goal: row?.goal ?? "",
+    valueBlocker: row?.value_blocker ?? "",
+    renewalStory: row?.renewal_story ?? "",
+    nextStep: row?.next_step ?? "",
+  };
+}
+
+export type RenewalCheck = {
+  id: string;
+  days: number;
+  label: string;
+  done: boolean;
+  taskId: string | null;
+};
+
+export function listRenewalChecks(renewalId: string, daysToRenewal: number | null, stage: string): RenewalCheck[] {
+  if (isClosedRenewal(stage) || daysToRenewal === null || daysToRenewal > 90) return [];
+  const db = getDb();
+  const insert = db.prepare(
+    "INSERT INTO renewal_checks (id, renewal_id, window_days, label, done) VALUES (?, ?, ?, ?, 0) ON CONFLICT(renewal_id, window_days, label) DO NOTHING",
+  );
+  for (const item of RENEWAL_CHECKLIST) {
+    if (daysToRenewal <= item.days) insert.run(crypto.randomUUID(), renewalId, item.days, item.label);
+  }
+  const rows = db
+    .prepare(
+      `SELECT k.id, k.window_days, k.label, k.done, k.task_id, t.status AS task_status
+       FROM renewal_checks k
+       LEFT JOIN tasks t ON t.id = k.task_id
+       WHERE k.renewal_id = ?
+       ORDER BY k.window_days DESC, k.label COLLATE NOCASE`,
+    )
+    .all(renewalId) as Array<{ id: string; window_days: number; label: string; done: number; task_id: string | null; task_status: string | null }>;
+  return rows
+    .filter((row) => daysToRenewal <= row.window_days)
+    .map((row) => ({
+      id: row.id,
+      days: row.window_days,
+      label: row.label,
+      done: row.done === 1 || row.task_status === "Done",
+      taskId: row.task_id,
+    }));
+}
+
+export function forecastMovement(ownerId: string) {
+  const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  const moves = getDb()
+    .prepare(
+      `SELECT a.id, a.action, a.detail, a.at, c.id AS customer_id, c.name AS customer_name
+       FROM audit_log a
+       JOIN customers c ON c.id = a.customer_id
+       WHERE a.action IN ('Moved the renewal', 'Updated the forecast', 'Updated the close plan')
+         AND a.at >= ?
+         AND (? = '' OR c.owner_id = ?)
+       ORDER BY a.at DESC`,
+    )
+    .all(since, ownerId, ownerId) as Array<{ id: string; action: string; detail: string; at: string; customer_id: string; customer_name: string }>;
+  const touched = new Set(moves.map((move) => move.customer_id));
+  const quiet = listRenewals().filter(
+    (renewal) => !isClosedRenewal(renewal.stage) && (!ownerId || renewal.customerOwnerId === ownerId) && !touched.has(renewal.customerId),
+  );
+  return {
+    moves: moves.map((move) => ({
+      id: move.id,
+      customerId: move.customer_id,
+      customerName: move.customer_name,
+      action: move.action,
+      detail: move.detail,
+      at: move.at.slice(0, 10),
+    })),
+    quiet,
+  };
 }
 
 export function listMilestones(customerId: string) {
@@ -341,9 +475,10 @@ export function listMeetings() {
   const rows = getDb()
     .prepare(
       `SELECT m.id, m.customer_id, c.name AS customer_name, m.title, m.meeting_date, m.type,
-              m.sentiment, m.outcome, m.next_steps, m.source
+              m.sentiment, m.outcome, m.next_steps, m.source, p.name AS contact_name
        FROM meetings m
        JOIN customers c ON c.id = m.customer_id
+       LEFT JOIN contacts p ON p.id = m.contact_id
        ORDER BY m.meeting_date ASC`,
     )
     .all() as Array<{
@@ -357,6 +492,7 @@ export function listMeetings() {
     outcome: string;
     next_steps: string;
     source: string | null;
+    contact_name: string | null;
   }>;
   return rows.map((row) => ({
     id: row.id,
@@ -369,6 +505,7 @@ export function listMeetings() {
     outcome: row.outcome,
     nextSteps: row.next_steps,
     source: row.source === "calendar" ? ("calendar" as const) : ("manual" as const),
+    contactName: row.contact_name,
   }));
 }
 
@@ -602,7 +739,19 @@ export function getHome(ownerId: string | null) {
       latestMeeting.set(meeting.customer_id, { date: meeting.meeting_date, sentiment: meeting.sentiment });
     }
   }
+  const signals = stakeholderSignals(customers.map((customer) => customer.id));
+  const signalByCustomer = new Map<string, string>();
+  for (const signal of signals) {
+    const current = signalByCustomer.get(signal.customerId);
+    if (!current || signal.health === "At risk") signalByCustomer.set(signal.customerId, signal.detail);
+  }
+  const touches = customers
+    .filter((customer) => customer.nextTouchDate !== null && customer.nextTouchDate <= weekEnd)
+    .sort((a, b) => (a.nextTouchDate ?? "").localeCompare(b.nextTouchDate ?? ""))
+    .map((customer) => ({ id: customer.id, name: customer.name, date: customer.nextTouchDate as string }));
   const needsTouch = customers.flatMap((customer) => {
+    const stakeholder = signalByCustomer.get(customer.id);
+    if (stakeholder) return [{ id: customer.id, name: customer.name, reason: stakeholder }];
     const renewingSoon = customer.daysToRenewal !== null && customer.daysToRenewal <= 30;
     if (customer.health !== "At risk" && !renewingSoon) return [];
     const last = latestMeeting.get(customer.id);
@@ -637,6 +786,7 @@ export function getHome(ownerId: string | null) {
     arrChart,
     upcomingRenewals: renewals.slice(0, 6),
     atRisk,
+    touches,
     needsTouch,
     upcomingMeetings,
     openTasks: tasks.slice(0, 6),

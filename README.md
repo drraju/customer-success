@@ -51,7 +51,7 @@ A fresh database includes three sample accounts: Northwind, Acme, and Globex. Th
 
 The signed-in app uses one left-hand navigation. Home can show **Mine** or **Team**. Mine is the signed-in person's accounts and assigned tasks. Team is the whole book.
 
-**Home.** The morning view. Counts for at-risk accounts, renewals due in 90 days, open tasks, and meetings this week. Charts for accounts by health and ARR by health. Lists for alerts, upcoming renewals, at-risk accounts, upcoming meetings, open tasks, and recent wins.
+**Home.** The morning view. Counts for at-risk accounts, renewals due in 90 days, open tasks, and meetings this week. Charts for accounts by health and ARR by health. Lists for touches due this week, accounts that need a conversation, alerts, upcoming renewals, at-risk accounts, upcoming meetings, open tasks, and recent wins.
 
 **Alerts.** One alert for each health factor that is not Healthy. Dismiss an alert you have handled. It opens again if that problem clears and returns, or if it gets worse.
 
@@ -59,12 +59,12 @@ The signed-in app uses one left-hand navigation. Home can show **Mine** or **Tea
 
 **Customer record.** Header with the calculated health and the five reasons. Tabs:
 
-- Overview shows the account details and a timeline of meetings, emails, wins, and completed tasks.
-- Contacts lists the people on the account. One person is primary. Calendar and mail match any of their addresses.
+- Overview shows the account brief (goal, blocker, renewal story, next step), the account details, including the next touch date, and a timeline of notes, meetings, emails, wins, and completed tasks.
+- Contacts lists the people on the account. One person is primary. Calendar and mail match any of their addresses. The champion and the executive sponsor show their last meeting or email, and can be marked as having left.
 - Success plan is the phase list: Kickoff, Onboarding, Adoption, Value, Expansion, and Renewal. Each phase is Not started, In progress, Blocked, or Done, with an optional target date.
 - Meetings, Wins, Renewal, and Tasks are edited on the account and also appear on their own pages.
 
-**Renewals.** A stage board and an upcoming list. Stages are Not started, In progress, Negotiation, Committed, Closed won, and Closed lost. Forecast is Commit, Best case, Pipeline, or Omitted. Risk is Low, Medium, or High. Closed won keeps that deal and opens the next term one year later. Closed lost marks the account Churned and removes it from the Home book.
+**Renewals.** A stage board and an upcoming list. Stages are Not started, In progress, Negotiation, Committed, Closed won, and Closed lost. Forecast is Commit, Best case, Pipeline, or Omitted. Risk is Low, Medium, or High. Each open renewal has a close plan: blocker, decision maker, next commercial step, and the date of that step. This week shows forecast, stage, and close-plan changes from the last 7 days, and the open deals with no update. Inside 90 days the renewal has a fixed checklist. Marking a step done adds a task due in 7 days. Closed won keeps that deal and opens the next term one year later. Closed lost marks the account Churned and removes it from the Home book.
 
 **Tasks.** A board of Not started, In progress, and Done. Each card has an account, due date, priority, and assignee.
 
@@ -76,11 +76,11 @@ The signed-in app uses one left-hand navigation. Home can show **Mine** or **Tea
 
 ## How a customer success manager uses it
 
-1. Open Home. **Needs a touch** is the list of at-risk accounts, and accounts renewing inside 30 days, that have a concerned last meeting, no meeting on record, or no meeting in 21 days.
-2. Open that account and log the meeting. Write the next steps and leave **Add the next steps as a task** checked. The task is due in seven days and assigned to you.
-3. Add a note on the timeline when the useful detail is not a meeting. History records who updated the account, logged the meeting or win, completed a task, or moved the renewal.
-4. On Renewals, read Commit, Best case, Pipeline, and Omitted before moving a deal. Closed won opens the next term. Closed lost marks the account Churned.
-5. Clear the task when the follow-up is done. It leaves the open list and stays on the account timeline.
+1. Open Home. **Touches** is who you owe a conversation today or this week. **Needs a touch** adds accounts that are at risk or renewing inside 30 days and have gone quiet, plus any champion or executive sponsor with no meeting or email in 21 days.
+2. Open the account brief before the call. It holds the goal for this term, what is blocking value, the renewal story, and the single next step.
+3. Log the meeting, choose who it was with, and set the next touch date. Write the next steps and leave **Add the next steps as a task** checked. The task is due in seven days and assigned to you.
+4. On the renewal, keep the close plan current: blocker, decision maker, next commercial step, and its date. Inside 90, 60, and 30 days, mark the checklist. Each completed step becomes a task.
+5. On Renewals, read Commit, Best case, Pipeline, and Omitted, then **This week** for what moved and which deals had no update. Closed won opens the next term. Closed lost marks the account Churned.
 
 ## Health
 

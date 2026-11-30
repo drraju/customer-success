@@ -20,6 +20,14 @@ export const TASK_STATUSES = ["Not started", "In progress", "Done"] as const;
 export const PRIORITIES = ["High", "Medium", "Low"] as const;
 export const CONTACT_ROLES = ["Champion", "Executive sponsor", "User", "Billing", "Other"] as const;
 export const WINDOWS = ["Overdue", "Next 30 days", "Next 90 days", "Later", "No date"] as const;
+export const RENEWAL_CHECKLIST = [
+  { days: 90, label: "Confirm the executive sponsor" },
+  { days: 90, label: "Review value delivered this term" },
+  { days: 60, label: "Agree the renewal story with the champion" },
+  { days: 60, label: "Identify the decision maker" },
+  { days: 30, label: "Start the commercial conversation" },
+  { days: 30, label: "Book the renewal call" },
+] as const;
 
 export type Health = (typeof HEALTH)[number];
 export type Stage = (typeof STAGES)[number];

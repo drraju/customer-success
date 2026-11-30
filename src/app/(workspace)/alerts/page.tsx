@@ -17,7 +17,7 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
     <>
       <PageIntro
         title="Alerts"
-        lede="These open on their own when a renewal, success plan, meeting, or task needs attention. Dismiss one you have handled. It opens again if that problem clears and returns, or if it gets worse."
+        lede="These open on their own when a renewal, success plan, meeting, task, champion, or executive sponsor needs attention. Dismiss one you have handled. It opens again if that problem clears and returns, or if it gets worse."
         action={
           <div className="view-switch">
             <Link className={team ? undefined : "active"} href="/alerts">

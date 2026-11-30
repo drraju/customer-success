@@ -8,6 +8,8 @@ const RANK: Record<Health, number> = {
   "At risk": 2,
 };
 
+const HEALTH_FACTORS = new Set(["Renewal date", "Renewal risk", "Success plan", "Last meeting", "Tasks"]);
+
 type AlertRow = {
   id: string;
   customer_id: string;
@@ -55,7 +57,7 @@ export function syncAlerts(customers: Array<{ id: string; healthFactors: HealthF
   const customerIds = new Set(customers.map((customer) => customer.id));
   const remove = db.prepare("DELETE FROM alerts WHERE id = ?");
   for (const row of existing) {
-    if (!customerIds.has(row.customer_id)) continue;
+    if (!customerIds.has(row.customer_id) || !HEALTH_FACTORS.has(row.factor)) continue;
     if (!seen.has(`${row.customer_id}\0${row.factor}`)) remove.run(row.id);
   }
 }

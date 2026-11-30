@@ -233,15 +233,16 @@ export async function updateCustomer(formData: FormData) {
   const renewalDate = dateOrNull(formData, "renewalDate");
   const primaryContact = field(formData, "primaryContact");
   const contactEmail = field(formData, "contactEmail");
+  const nextTouch = dateOrNull(formData, "nextTouch");
   if (!id || !isOneOf(stage, STAGES)) return;
   const current = await actor();
   const ownerId = chosenUser(field(formData, "ownerId"), current.id);
   const db = getDb();
   db.prepare(
     `UPDATE customers
-     SET stage = ?, arr = ?, renewal_date = ?, primary_contact = ?, contact_email = ?, owner_id = ?
+     SET stage = ?, arr = ?, renewal_date = ?, primary_contact = ?, contact_email = ?, owner_id = ?, next_touch_date = ?
      WHERE id = ?`,
-  ).run(stage, arr, renewalDate, primaryContact, contactEmail, ownerId, id);
+  ).run(stage, arr, renewalDate, primaryContact, contactEmail, ownerId, nextTouch, id);
   savePrimaryContact(id, primaryContact, contactEmail);
   db.prepare(
     `UPDATE renewals SET renewal_date = ?
@@ -291,12 +292,18 @@ export async function createMeeting(formData: FormData) {
   const sentiment = field(formData, "sentiment");
   const outcome = field(formData, "outcome");
   const nextSteps = field(formData, "nextSteps");
+  const nextTouch = dateOrNull(formData, "nextTouch");
   if (!customerId || !title || !meetingDate || !isOneOf(type, MEETING_TYPES) || !isOneOf(sentiment, SENTIMENTS)) return;
   const db = getDb();
+  const contactId = field(formData, "contactId");
+  const contact = contactId
+    ? (db.prepare("SELECT id FROM contacts WHERE id = ? AND customer_id = ?").get(contactId, customerId) as { id: string } | undefined)
+    : undefined;
   db.prepare(
-    `INSERT INTO meetings (id, customer_id, title, meeting_date, type, sentiment, outcome, next_steps)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(crypto.randomUUID(), customerId, title, meetingDate, type, sentiment, outcome, nextSteps);
+    `INSERT INTO meetings (id, customer_id, title, meeting_date, type, sentiment, outcome, next_steps, contact_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(crypto.randomUUID(), customerId, title, meetingDate, type, sentiment, outcome, nextSteps, contact?.id ?? null);
+  if (nextTouch) db.prepare("UPDATE customers SET next_touch_date = ? WHERE id = ?").run(nextTouch, customerId);
   if (formData.get("makeTask") === "on" && nextSteps) {
     db.prepare(
       `INSERT INTO tasks (id, customer_id, title, status, due_date, priority, completed_at, assignee_id)
@@ -382,6 +389,7 @@ export async function updateTaskStatus(formData: FormData) {
       | { customer_id: string; title: string }
       | undefined;
     if (task) recordChange(task.customer_id, current.id, "Completed a task", task.title);
+    getDb().prepare("UPDATE renewal_checks SET done = 1 WHERE task_id = ?").run(id);
   } else {
     getDb().prepare("UPDATE tasks SET status = ?, completed_at = NULL WHERE id = ?").run(status, id);
   }
@@ -434,7 +442,7 @@ function applyRenewalOutcome(renewalId: string, previousStage: string, nextStage
 }
 
 export async function updateRenewal(formData: FormData) {
-  await actor();
+  const current = await actor();
   const id = field(formData, "id");
   const stage = field(formData, "stage");
   const risk = field(formData, "risk");
@@ -442,15 +450,44 @@ export async function updateRenewal(formData: FormData) {
   const value = amount(formData, "amount");
   const renewalDate = dateOrNull(formData, "renewalDate");
   const notes = field(formData, "notes");
+  const closeBlocker = field(formData, "closeBlocker");
+  const decisionMaker = field(formData, "decisionMaker");
+  const commercialStep = field(formData, "commercialStep");
+  const commercialStepDate = dateOrNull(formData, "commercialStepDate");
   if (!id || !isOneOf(stage, RENEWAL_STAGES) || !isOneOf(risk, RISKS) || !isOneOf(forecast, FORECASTS)) return;
   const db = getDb();
-  const existing = db.prepare("SELECT customer_id, stage FROM renewals WHERE id = ?").get(id) as
-    | { customer_id: string; stage: string }
+  const existing = db
+    .prepare(
+      `SELECT customer_id, name, stage, forecast, close_blocker, decision_maker, commercial_step, commercial_step_date
+       FROM renewals WHERE id = ?`,
+    )
+    .get(id) as
+    | {
+        customer_id: string;
+        name: string;
+        stage: string;
+        forecast: string;
+        close_blocker: string;
+        decision_maker: string;
+        commercial_step: string;
+        commercial_step_date: string | null;
+      }
     | undefined;
   if (!existing) return;
   db.prepare(
-    `UPDATE renewals SET amount = ?, stage = ?, risk = ?, forecast = ?, renewal_date = ?, notes = ? WHERE id = ?`,
-  ).run(value, stage, risk, forecast, renewalDate, notes, id);
+    `UPDATE renewals
+     SET amount = ?, stage = ?, risk = ?, forecast = ?, renewal_date = ?, notes = ?,
+         close_blocker = ?, decision_maker = ?, commercial_step = ?, commercial_step_date = ?
+     WHERE id = ?`,
+  ).run(value, stage, risk, forecast, renewalDate, notes, closeBlocker, decisionMaker, commercialStep, commercialStepDate, id);
+  if (existing.stage !== stage) recordChange(existing.customer_id, current.id, "Moved the renewal", `${existing.name} → ${stage}`);
+  if (existing.forecast !== forecast) recordChange(existing.customer_id, current.id, "Updated the forecast", `${existing.forecast} → ${forecast}`);
+  const closeChanged =
+    existing.close_blocker !== closeBlocker ||
+    existing.decision_maker !== decisionMaker ||
+    existing.commercial_step !== commercialStep ||
+    existing.commercial_step_date !== commercialStepDate;
+  if (closeChanged) recordChange(existing.customer_id, current.id, "Updated the close plan", commercialStep || closeBlocker || decisionMaker);
   if (!isClosedRenewal(stage)) {
     db.prepare("UPDATE customers SET renewal_date = ? WHERE id = ?").run(renewalDate, existing.customer_id);
   } else {
@@ -664,6 +701,68 @@ export async function deleteContact(formData: FormData) {
     primary?.email ?? "",
     row.customer_id,
   );
+  refresh();
+}
+
+export async function updateBrief(formData: FormData) {
+  const current = await actor();
+  const id = field(formData, "id");
+  const goal = field(formData, "goal");
+  const valueBlocker = field(formData, "valueBlocker");
+  const renewalStory = field(formData, "renewalStory");
+  const nextStep = field(formData, "nextStep");
+  if (!id) return;
+  const customer = getDb().prepare("SELECT id FROM customers WHERE id = ?").get(id);
+  if (!customer) return;
+  getDb()
+    .prepare("UPDATE customers SET goal = ?, value_blocker = ?, renewal_story = ?, next_step = ? WHERE id = ?")
+    .run(goal, valueBlocker, renewalStory, nextStep, id);
+  recordChange(id, current.id, "Updated the brief", nextStep || goal || "Account brief");
+  refresh();
+}
+
+export async function markContactLeft(formData: FormData) {
+  const current = await actor();
+  const id = field(formData, "id");
+  const db = getDb();
+  const row = db.prepare("SELECT customer_id, name, left_on FROM contacts WHERE id = ?").get(id) as
+    | { customer_id: string; name: string; left_on: string | null }
+    | undefined;
+  if (!row) return;
+  const leftOn = row.left_on ? null : todayIso();
+  db.prepare("UPDATE contacts SET left_on = ? WHERE id = ?").run(leftOn, id);
+  if (leftOn) recordChange(row.customer_id, current.id, "Recorded a departure", `${row.name} left`);
+  refresh();
+}
+
+export async function toggleRenewalCheck(formData: FormData) {
+  const current = await actor();
+  const id = field(formData, "id");
+  const done = field(formData, "done") === "1";
+  const db = getDb();
+  const row = db
+    .prepare(
+      `SELECT k.label, k.task_id, r.customer_id
+       FROM renewal_checks k JOIN renewals r ON r.id = k.renewal_id
+       WHERE k.id = ?`,
+    )
+    .get(id) as { label: string; task_id: string | null; customer_id: string } | undefined;
+  if (!row) return;
+  if (!done) {
+    db.prepare("UPDATE renewal_checks SET done = 0 WHERE id = ?").run(id);
+    refresh();
+    return;
+  }
+  let taskId = row.task_id;
+  if (!taskId) {
+    taskId = crypto.randomUUID();
+    db.prepare(
+      `INSERT INTO tasks (id, customer_id, title, status, due_date, priority, completed_at, assignee_id)
+       VALUES (?, ?, ?, 'Not started', ?, 'Medium', NULL, ?)`,
+    ).run(taskId, row.customer_id, row.label, isoDaysFromToday(7), current.id);
+  }
+  db.prepare("UPDATE renewal_checks SET done = 1, task_id = ? WHERE id = ?").run(taskId, id);
+  recordChange(row.customer_id, current.id, "Completed a renewal step", row.label);
   refresh();
 }
 

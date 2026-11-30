@@ -16,6 +16,9 @@ import {
   deleteTask,
   deleteWin,
   makePrimaryContact,
+  markContactLeft,
+  toggleRenewalCheck,
+  updateBrief,
   updateCustomer,
   updateMilestone,
   updateRenewal,
@@ -38,8 +41,8 @@ import {
   WIN_TYPES,
   isClosedRenewal,
 } from "@/lib/constants";
-import { formatDate, formatDays, formatMoney } from "@/lib/dates";
-import { getCustomer, getTimeline, listContacts, listHistory, listMeetings, listMilestones, listRenewals, listTasks, listWins } from "@/lib/queries";
+import { formatDate, formatDays, formatMoney, todayIso } from "@/lib/dates";
+import { getAccountBrief, getCustomer, getTimeline, listContacts, listHistory, listMeetings, listMilestones, listRenewalChecks, listRenewals, listTasks, listWins } from "@/lib/queries";
 
 export const dynamic = "force-dynamic";
 
@@ -72,6 +75,8 @@ export default async function CustomerPage({
   const renewals = listRenewals().filter((renewal) => renewal.customerId === id);
   const tasks = listTasks().filter((task) => task.customerId === id);
   const openRenewal = renewals.find((renewal) => !isClosedRenewal(renewal.stage)) ?? null;
+  const checks = openRenewal ? listRenewalChecks(openRenewal.id, openRenewal.daysToRenewal, openRenewal.stage) : [];
+  const brief = getAccountBrief(id);
   const timeline = getTimeline(id);
   const history = listHistory(id);
   const people = listUsers();
@@ -125,6 +130,12 @@ export default async function CustomerPage({
           <dd>{formatDate(customer.renewalDate)}</dd>
         </div>
         <div>
+          <dt>Next touch</dt>
+          <dd className={customer.nextTouchDate !== null && customer.nextTouchDate < todayIso() ? "overdue" : undefined}>
+            {formatDate(customer.nextTouchDate)}
+          </dd>
+        </div>
+        <div>
           <dt>Days left</dt>
           <dd className={customer.daysToRenewal !== null && customer.daysToRenewal < 0 ? "overdue" : undefined}>
             {formatDays(customer.daysToRenewal)}
@@ -173,8 +184,20 @@ export default async function CustomerPage({
                 <p className="muted">
                   {contact.role}
                   {contact.email ? ` · ${contact.email}` : ""}
+                  {contact.leftOn ? ` · Left ${formatDate(contact.leftOn)}` : ""}
+                </p>
+                <p className="muted">
+                  {contact.lastTouch ? `Last meeting or email ${formatDate(contact.lastTouch)}` : "No meeting or email yet"}
                 </p>
                 <div className="inline-actions">
+                  {contact.role === "Champion" || contact.role === "Executive sponsor" ? (
+                    <form action={markContactLeft}>
+                      <input type="hidden" name="id" value={contact.id} />
+                      <button className="btn quiet" type="submit">
+                        {contact.leftOn ? "Still here" : "Left the company"}
+                      </button>
+                    </form>
+                  ) : null}
                   {contact.isPrimary ? null : (
                     <form action={makePrimaryContact}>
                       <input type="hidden" name="id" value={contact.id} />
@@ -192,6 +215,30 @@ export default async function CustomerPage({
       ) : null}
 
       {tab === "overview" ? (
+        <>
+        <section className="card">
+          <h2>Account brief</h2>
+          <form action={updateBrief} className="form-grid">
+            <input type="hidden" name="id" value={customer.id} />
+            <Field label="Goal for this term" wide>
+              <textarea name="goal" defaultValue={brief.goal} placeholder="What this customer should achieve before renewal" />
+            </Field>
+            <Field label="What is blocking value" wide>
+              <textarea name="valueBlocker" defaultValue={brief.valueBlocker} placeholder="The obstacle in the way of that goal" />
+            </Field>
+            <Field label="Renewal story" wide>
+              <textarea name="renewalStory" defaultValue={brief.renewalStory} placeholder="Why they will renew, or why they might not" />
+            </Field>
+            <Field label="Next step" wide>
+              <textarea name="nextStep" defaultValue={brief.nextStep} placeholder="The one thing you will do next" />
+            </Field>
+            <div className="form-actions wide">
+              <button className="btn primary" type="submit">
+                Save brief
+              </button>
+            </div>
+          </form>
+        </section>
         <div className="split">
           <section className="card">
             <h2>Details</h2>
@@ -207,6 +254,9 @@ export default async function CustomerPage({
               </Field>
               <Field label="Renewal date">
                 <input name="renewalDate" type="date" defaultValue={customer.renewalDate ?? ""} />
+              </Field>
+              <Field label="Next touch">
+                <input name="nextTouch" type="date" defaultValue={customer.nextTouchDate ?? ""} />
               </Field>
               <Field label="Primary contact">
                 <input name="primaryContact" defaultValue={customer.primaryContact} />
@@ -284,6 +334,7 @@ export default async function CustomerPage({
             ) : null}
           </section>
         </div>
+        </>
       ) : null}
 
       {tab === "plan" ? (
@@ -326,6 +377,19 @@ export default async function CustomerPage({
               <Field label="Date">
                 <input name="meetingDate" type="date" required />
               </Field>
+              <Field label="With">
+                <select name="contactId" defaultValue="">
+                  <option value="">Account</option>
+                  {contacts.map((contact) => (
+                    <option key={contact.id} value={contact.id}>
+                      {contact.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Next touch">
+                <input name="nextTouch" type="date" />
+              </Field>
               <Field label="Type">
                 <select name="type" defaultValue="Check-in">
                   <Options values={MEETING_TYPES} />
@@ -361,6 +425,7 @@ export default async function CustomerPage({
                 <strong>{meeting.title}</strong>
                 <p className="muted">
                   {formatDate(meeting.meetingDate)} · {meeting.type} · {meeting.sentiment}
+                  {meeting.contactName ? ` · ${meeting.contactName}` : ""}
                   {meeting.source === "calendar" ? " · Calendar" : ""}
                 </p>
                 {meeting.outcome ? <p>{meeting.outcome}</p> : null}
@@ -429,6 +494,7 @@ export default async function CustomerPage({
           <h2>Renewal</h2>
           <p className="muted">Closed won starts the next term one year later. Closed lost marks the account churned.</p>
           {openRenewal ? (
+            <>
             <form action={updateRenewal} className="form-grid" key={openRenewal.id}>
               <input type="hidden" name="id" value={openRenewal.id} />
               <Field label="Amount">
@@ -455,6 +521,18 @@ export default async function CustomerPage({
               <Field label="Notes" wide>
                 <textarea name="notes" defaultValue={openRenewal.notes} />
               </Field>
+              <Field label="Blocker" wide>
+                <input name="closeBlocker" defaultValue={openRenewal.closeBlocker} placeholder="What is in the way of the signature" />
+              </Field>
+              <Field label="Decision maker">
+                <input name="decisionMaker" defaultValue={openRenewal.decisionMaker} />
+              </Field>
+              <Field label="Next commercial step">
+                <input name="commercialStep" defaultValue={openRenewal.commercialStep} />
+              </Field>
+              <Field label="Step date">
+                <input name="commercialStepDate" type="date" defaultValue={openRenewal.commercialStepDate ?? ""} />
+              </Field>
               <div className="form-actions wide">
                 <button className="btn primary" type="submit">
                   Save renewal
@@ -464,6 +542,35 @@ export default async function CustomerPage({
                 </Link>
               </div>
             </form>
+            {checks.length > 0 ? (
+              <div>
+                <h2>Checklist</h2>
+                <p className="muted">Marking a step done adds it as a task due in 7 days.</p>
+                {[90, 60, 30].map((windowDays) => {
+                  const items = checks.filter((item) => item.days === windowDays);
+                  if (items.length === 0) return null;
+                  return (
+                    <div key={windowDays}>
+                      <p className="muted">{windowDays} days</p>
+                      {items.map((item) => (
+                        <article className="item-block" key={item.id}>
+                          <strong>{item.label}</strong>
+                          <p className="muted">{item.done ? "Done" : item.taskId ? "Task open" : "Not started"}</p>
+                          <form action={toggleRenewalCheck}>
+                            <input type="hidden" name="id" value={item.id} />
+                            <input type="hidden" name="done" value={item.done ? "0" : "1"} />
+                            <button className="btn quiet" type="submit">
+                              {item.done ? "Reopen" : "Mark done"}
+                            </button>
+                          </form>
+                        </article>
+                      ))}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : null}
+            </>
           ) : (
             <form action={createRenewal} className="form-grid">
               <p className="muted wide">No open renewal. Start the next one.</p>

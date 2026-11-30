@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { formatDate, formatDays, formatLongDate, formatMoney } from "@/lib/dates";
+import { formatDate, formatDays, formatLongDate, formatMoney, todayIso } from "@/lib/dates";
 import { getCurrentUser } from "@/lib/auth";
 import { getHome } from "@/lib/queries";
 import { BarChart, healthTone, Pill } from "@/components/ui";
@@ -20,7 +20,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
         <div>
           <h1>Today</h1>
           <p>
-            {formatLongDate()} · {team ? "Everyone's book" : `${user.name}'s book`}. Start with accounts that need a touch.
+            {formatLongDate()} · {team ? "Everyone's book" : `${user.name}'s book`}. Start with this week's touches.
           </p>
         </div>
         <div className="view-switch">
@@ -60,8 +60,19 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
       </section>
       <section className="home-lists">
         <article className="card">
+          <h2>Touches</h2>
+          {home.touches.length === 0 ? <p className="empty">No touch is due today or this week.</p> : null}
+          {home.touches.map((account) => (
+            <Link className="row-link" key={account.id} href={`/customers/${account.id}?tab=meetings`}>
+              <strong>{account.name}</strong>
+              <span className={account.date < todayIso() ? "overdue" : undefined}>{formatDate(account.date)}</span>
+              <span>Log a meeting</span>
+            </Link>
+          ))}
+        </article>
+        <article className="card">
           <h2>Needs a touch</h2>
-          {home.needsTouch.length === 0 ? <p className="empty">No at-risk or soon-to-renew account is waiting on you.</p> : null}
+          {home.needsTouch.length === 0 ? <p className="empty">No account is waiting on a conversation.</p> : null}
           {home.needsTouch.map((account) => (
             <Link className="row-link" key={account.id} href={`/customers/${account.id}?tab=meetings`}>
               <strong>{account.name}</strong>
