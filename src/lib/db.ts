@@ -181,6 +181,17 @@ CREATE TABLE IF NOT EXISTS renewal_checks (
   task_id TEXT,
   UNIQUE(renewal_id, window_days, label)
 );
+
+CREATE TABLE IF NOT EXISTS save_plans (
+  id TEXT PRIMARY KEY,
+  customer_id TEXT NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  action TEXT NOT NULL,
+  owner_id TEXT,
+  due_date TEXT,
+  status TEXT NOT NULL DEFAULT 'Open',
+  updated_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS save_plans_one_open ON save_plans(customer_id) WHERE status = 'Open';
 `;
 
 function backfillContacts(db: DatabaseSync) {

@@ -32,6 +32,7 @@ Guidance for coding agents in this repository. The product is a single Dockerize
 - A meeting or note can name a contact. That contact's last touch is the latest of a meeting, a note, or an email from them. An account leaves **Needs a touch** when the next touch is in the future and the last past meeting was not concerned. A concerned meeting, a departure, or stakeholder silence still keeps the account on the list.
 - Renewals **Forecast** groups open deals into the current quarter, including earlier dates, and the next quarter. **Slipped** is a renewal date that moved later, a forecast that moved from Commit toward Omitted, or an open deal in those quarters with no stage, forecast, close-plan, or date update in 7 days.
 - A meeting can create a follow-up task from its next steps. Notes and `audit_log` are the account record. Renewals **This week** reads audit rows for stage, forecast, date, and close-plan changes from the last 7 days.
+- An at-risk account gets one open save plan: an action, an owner, and a due date. Home **Saves** lists open plans due within six days, including overdue, and at-risk accounts with no open plan. Saved or Lost closes that plan so another can be opened. The plan does not change the five health factors.
 - Do not add a rules engine, score builder, surveys, product-usage analytics, people maps, journey automation, AI, or CRM sync.
 
 ## Data and git

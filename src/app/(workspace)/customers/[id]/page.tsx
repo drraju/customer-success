@@ -22,6 +22,7 @@ import {
   updateCustomer,
   updateMilestone,
   updateRenewal,
+  updateSavePlan,
   updateTaskAssignee,
   updateTaskStatus,
 } from "@/lib/actions";
@@ -37,12 +38,13 @@ import {
   RISKS,
   SENTIMENTS,
   STAGES,
+  SAVE_STATUSES,
   TASK_STATUSES,
   WIN_TYPES,
   isClosedRenewal,
 } from "@/lib/constants";
 import { formatDate, formatDays, formatMoney, todayIso } from "@/lib/dates";
-import { getAccountBrief, getCustomer, getTimeline, listContacts, listHistory, listMeetings, listMilestones, listRenewalChecks, listRenewals, listTasks, listWins } from "@/lib/queries";
+import { getAccountBrief, getCustomer, getOpenSave, getTimeline, listContacts, listHistory, listMeetings, listMilestones, listRenewalChecks, listRenewals, listTasks, listWins } from "@/lib/queries";
 
 export const dynamic = "force-dynamic";
 
@@ -77,6 +79,7 @@ export default async function CustomerPage({
   const openRenewal = renewals.find((renewal) => !isClosedRenewal(renewal.stage)) ?? null;
   const checks = openRenewal ? listRenewalChecks(openRenewal.id, openRenewal.daysToRenewal, openRenewal.stage) : [];
   const brief = getAccountBrief(id);
+  const save = getOpenSave(id);
   const timeline = getTimeline(id);
   const history = listHistory(id);
   const people = listUsers();
@@ -239,6 +242,40 @@ export default async function CustomerPage({
             </div>
           </form>
         </section>
+        {customer.health === "At risk" || save ? (
+          <section className="card">
+            <h2>Save plan</h2>
+            <p className="muted">One action, an owner, and a date. Saved or Lost closes the plan.</p>
+            <form action={updateSavePlan} className="form-grid" key={`${save?.action ?? ""}-${save?.dueDate ?? ""}-${save?.ownerId ?? ""}`}>
+              <input type="hidden" name="customerId" value={customer.id} />
+              <Field label="Action" wide>
+                <input name="action" required defaultValue={save?.action ?? ""} placeholder="The one thing that saves this account" />
+              </Field>
+              <Field label="Due">
+                <input name="dueDate" type="date" defaultValue={save?.dueDate ?? ""} />
+              </Field>
+              <Field label="Owner">
+                <select name="ownerId" defaultValue={save?.ownerId ?? currentUser?.id ?? ""}>
+                  {people.map((person) => (
+                    <option key={person.id} value={person.id}>
+                      {person.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Status">
+                <select name="status" defaultValue="Open">
+                  <Options values={SAVE_STATUSES} />
+                </select>
+              </Field>
+              <div className="form-actions wide">
+                <button className="btn primary" type="submit">
+                  Save plan
+                </button>
+              </div>
+            </form>
+          </section>
+        ) : null}
         <div className="split">
           <section className="card">
             <h2>Details</h2>

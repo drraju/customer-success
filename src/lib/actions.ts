@@ -39,6 +39,7 @@ import {
   STAGES,
   TASK_STATUSES,
   WIN_TYPES,
+  SAVE_STATUSES,
   isClosedRenewal,
   isOneOf,
 } from "@/lib/constants";
@@ -795,6 +796,44 @@ export async function createNote(formData: FormData) {
     new Date().toISOString(),
   );
   recordChange(customerId, current.id, "Added a note", contact ? `${contact.name}: ${body.slice(0, 120)}` : body.slice(0, 140));
+  refresh();
+}
+
+export async function updateSavePlan(formData: FormData) {
+  const current = await actor();
+  const customerId = field(formData, "customerId");
+  const actionText = field(formData, "action");
+  const status = field(formData, "status");
+  const dueDate = dateOrNull(formData, "dueDate");
+  if (!customerId || !actionText || !isOneOf(status, SAVE_STATUSES)) return;
+  const db = getDb();
+  const customer = db.prepare("SELECT id FROM customers WHERE id = ?").get(customerId);
+  if (!customer) return;
+  const ownerId = chosenUser(field(formData, "ownerId"), current.id);
+  const open = db.prepare("SELECT id FROM save_plans WHERE customer_id = ? AND status = 'Open'").get(customerId) as { id: string } | undefined;
+  const now = new Date().toISOString();
+  if (open) {
+    db.prepare("UPDATE save_plans SET action = ?, owner_id = ?, due_date = ?, status = ?, updated_at = ? WHERE id = ?").run(
+      actionText,
+      ownerId,
+      dueDate,
+      status,
+      now,
+      open.id,
+    );
+  } else {
+    db.prepare("INSERT INTO save_plans (id, customer_id, action, owner_id, due_date, status, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)").run(
+      crypto.randomUUID(),
+      customerId,
+      actionText,
+      ownerId,
+      dueDate,
+      status,
+      now,
+    );
+  }
+  const label = status === "Saved" ? "Saved the account" : status === "Lost" ? "Lost the save" : "Updated the save plan";
+  recordChange(customerId, current.id, label, actionText.slice(0, 140));
   refresh();
 }
 

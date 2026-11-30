@@ -373,6 +373,19 @@ export type AccountBrief = {
   nextStep: string;
 };
 
+export function getOpenSave(customerId: string) {
+  const row = getDb()
+    .prepare(
+      `SELECT s.action, s.owner_id, s.due_date, s.status, u.name AS owner_name
+       FROM save_plans s
+       LEFT JOIN users u ON u.id = s.owner_id
+       WHERE s.customer_id = ? AND s.status = 'Open'`,
+    )
+    .get(customerId) as { action: string; owner_id: string | null; due_date: string | null; status: string; owner_name: string | null } | undefined;
+  if (!row) return null;
+  return { action: row.action, ownerId: row.owner_id, ownerName: row.owner_name, dueDate: row.due_date, status: row.status };
+}
+
 export function getAccountBrief(id: string): AccountBrief {
   const row = getDb().prepare("SELECT goal, value_blocker, renewal_story, next_step FROM customers WHERE id = ?").get(id) as
     | { goal: string; value_blocker: string; renewal_story: string; next_step: string }
@@ -822,6 +835,19 @@ export function getHome(ownerId: string | null) {
     value: customers.filter((customer) => customer.health === health).reduce((sum, customer) => sum + customer.arr, 0),
     tone: health === "Healthy" ? "good" : health === "At risk" ? "bad" : "warn",
   }));
+  const openSaveRows = getDb()
+    .prepare("SELECT customer_id, action, due_date FROM save_plans WHERE status = 'Open'")
+    .all() as Array<{ customer_id: string; action: string; due_date: string | null }>;
+  const openSaveByCustomer = new Map(openSaveRows.map((row) => [row.customer_id, row]));
+  const saves = customers.flatMap((customer) => {
+    const plan = openSaveByCustomer.get(customer.id);
+    if (!plan && customer.health === "At risk") {
+      return [{ id: customer.id, name: customer.name, action: "Needs a save plan", dueDate: null as string | null, missing: true }];
+    }
+    if (!plan || (plan.due_date !== null && plan.due_date > weekEnd)) return [];
+    return [{ id: customer.id, name: customer.name, action: plan.action, dueDate: plan.due_date, missing: false }];
+  });
+  saves.sort((a, b) => Number(b.missing) - Number(a.missing) || (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999"));
 
   return {
     atRiskCount: atRisk.length,
@@ -834,6 +860,7 @@ export function getHome(ownerId: string | null) {
     atRisk,
     touches,
     needsTouch,
+    saves,
     upcomingMeetings,
     openTasks: tasks.slice(0, 6),
     recentWins: wins,

@@ -82,6 +82,19 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           ))}
         </article>
         <article className="card">
+          <h2>Saves</h2>
+          {home.saves.length === 0 ? <p className="empty">No at-risk account is missing a save, and none is due this week.</p> : null}
+          {home.saves.map((account) => (
+            <Link className="row-link" key={account.id} href={`/customers/${account.id}`}>
+              <strong>{account.name}</strong>
+              <span>{account.action}</span>
+              <span className={account.dueDate !== null && account.dueDate < todayIso() ? "overdue" : undefined}>
+                {account.missing ? "At risk" : formatDate(account.dueDate)}
+              </span>
+            </Link>
+          ))}
+        </article>
+        <article className="card">
           <div className="card-head">
             <h2>Alerts</h2>
             <Link href={team ? "/alerts?scope=team" : "/alerts"}>All {home.openAlertCount}</Link>

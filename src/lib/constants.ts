@@ -18,6 +18,7 @@ export const WIN_TYPES = ["Adoption", "Expansion", "Executive sponsor", "Referen
 export const IMPACTS = ["High", "Medium", "Low"] as const;
 export const TASK_STATUSES = ["Not started", "In progress", "Done"] as const;
 export const PRIORITIES = ["High", "Medium", "Low"] as const;
+export const SAVE_STATUSES = ["Open", "Saved", "Lost"] as const;
 export const CONTACT_ROLES = ["Champion", "Executive sponsor", "User", "Billing", "Other"] as const;
 export const WINDOWS = ["Overdue", "Next 30 days", "Next 90 days", "Later", "No date"] as const;
 export const RENEWAL_CHECKLIST = [
@@ -42,6 +43,7 @@ export type WinType = (typeof WIN_TYPES)[number];
 export type Impact = (typeof IMPACTS)[number];
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 export type Priority = (typeof PRIORITIES)[number];
+export type SaveStatus = (typeof SAVE_STATUSES)[number];
 export type ContactRole = (typeof CONTACT_ROLES)[number];
 export type RenewalWindow = (typeof WINDOWS)[number];
 

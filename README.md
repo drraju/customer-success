@@ -51,7 +51,7 @@ A fresh database includes three sample accounts: Northwind, Acme, and Globex. Th
 
 The signed-in app uses one left-hand navigation. Home can show **Mine** or **Team**. Mine is the signed-in person's accounts and assigned tasks. Team is the whole book.
 
-**Home.** The morning view. Counts for at-risk accounts, renewals due in 90 days, open tasks, and meetings this week. Charts for accounts by health and ARR by health. Lists for touches due this week, accounts that need a conversation, alerts, upcoming renewals, at-risk accounts, upcoming meetings, open tasks, and recent wins.
+**Home.** The morning view. Counts for at-risk accounts, renewals due in 90 days, open tasks, and meetings this week. Charts for accounts by health and ARR by health. Lists for touches due this week, accounts that need a conversation, save plans, alerts, upcoming renewals, at-risk accounts, upcoming meetings, open tasks, and recent wins.
 
 **Alerts.** One alert for each health factor that is not Healthy. Dismiss an alert you have handled. It opens again if that problem clears and returns, or if it gets worse.
 
@@ -82,6 +82,7 @@ The signed-in app uses one left-hand navigation. Home can show **Mine** or **Tea
 4. On the renewal, keep the close plan current: blocker, decision maker, next commercial step, and its date. Inside 90, 60, and 30 days, mark the checklist. Each completed step becomes a task.
 5. On Renewals, open **Forecast**. Read this quarter and the next, then **Slipped** for a date that moved out, a forecast that dropped, or a deal with no update. Closed won opens the next term. Closed lost marks the account Churned.
 6. A meeting or note that names the champion or sponsor counts as their last touch. An account with a future next-touch date and a meeting that was not concerned leaves **Needs a touch**. A concerned meeting, a champion who left, or a silent sponsor stays on the list.
+7. When an account is at risk, write a **save plan**: one action, an owner, and a date. Home lists plans due this week and at-risk accounts that still have none. Mark it Saved or Lost when the intervention ends.
 
 ## Health
 

@@ -267,6 +267,10 @@ export function seedIfEmpty(db: DatabaseSync) {
       "Sam has not answered the renewal note.",
     );
 
+    db.prepare(
+      "INSERT INTO save_plans (id, customer_id, action, owner_id, due_date, status, updated_at) VALUES (?, ?, ?, NULL, ?, 'Open', ?)",
+    ).run("save_northwind", "cust_northwind", "Get the sponsor back on the renewal call", isoDaysFromToday(2), createdAt);
+
     db.exec("COMMIT");
   } catch (error) {
     db.exec("ROLLBACK");
