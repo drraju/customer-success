@@ -149,6 +149,28 @@ CREATE TABLE IF NOT EXISTS alerts (
   dismissed_at TEXT,
   UNIQUE(customer_id, factor)
 );
+
+CREATE TABLE IF NOT EXISTS login_attempts (
+  email TEXT NOT NULL,
+  at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS notes (
+  id TEXT PRIMARY KEY,
+  customer_id TEXT NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  author_id TEXT,
+  body TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS audit_log (
+  id TEXT PRIMARY KEY,
+  customer_id TEXT,
+  actor_id TEXT,
+  action TEXT NOT NULL,
+  detail TEXT NOT NULL DEFAULT '',
+  at TEXT NOT NULL
+);
 `;
 
 function backfillContacts(db: DatabaseSync) {
@@ -180,6 +202,7 @@ export function getDb() {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const db = new DatabaseSync(file);
     db.exec("PRAGMA foreign_keys = ON");
+    db.exec("PRAGMA busy_timeout = 5000");
     db.exec("PRAGMA journal_mode = WAL");
     db.exec(SCHEMA);
     ensureColumn(db, "customers", "owner_id", "TEXT");
@@ -188,7 +211,8 @@ export function getDb() {
     ensureColumn(db, "meetings", "source", "TEXT NOT NULL DEFAULT 'manual'");
     db.exec("CREATE UNIQUE INDEX IF NOT EXISTS meetings_external_uid ON meetings(external_uid) WHERE external_uid IS NOT NULL");
     backfillContacts(db);
-    seedIfEmpty(db);
+    db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(new Date().toISOString());
+    if (process.env.SEED_SAMPLE !== "0") seedIfEmpty(db);
     globalForDb.csDb = db;
   }
   return globalForDb.csDb;

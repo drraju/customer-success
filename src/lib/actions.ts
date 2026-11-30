@@ -4,12 +4,16 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import {
   claimUnassigned,
+  clearLoginFailures,
   clearSession,
   countUsers,
+  dropOtherSessions,
   findUserByEmail,
   getCurrentUser,
   hashPassword,
   isEmail,
+  loginBlocked,
+  recordLoginFailure,
   listUsers,
   normalizeEmail,
   startSession,
@@ -17,7 +21,8 @@ import {
   verifyPassword,
 } from "@/lib/auth";
 import { getDb } from "@/lib/db";
-import { addYears, todayIso } from "@/lib/dates";
+import { addYears, isoDaysFromToday, todayIso } from "@/lib/dates";
+import { recordChange } from "@/lib/audit";
 import { encryptSecret } from "@/lib/secret";
 import { syncCalendar, syncMailbox } from "@/lib/sync";
 import {
@@ -110,8 +115,13 @@ export async function createOwner(formData: FormData) {
 export async function signIn(formData: FormData) {
   const email = normalizeEmail(field(formData, "email"));
   const password = String(formData.get("password") ?? "");
+  if (loginBlocked(email)) redirect("/login?error=1");
   const user = findUserByEmail(email);
-  if (!user || !verifyPassword(password, user.passwordHash)) redirect("/login?error=1");
+  if (!user || !verifyPassword(password, user.passwordHash)) {
+    recordLoginFailure(email);
+    redirect("/login?error=1");
+  }
+  clearLoginFailures(email);
   await startSession(user.id);
   redirect("/");
 }
@@ -165,6 +175,7 @@ export async function changePassword(formData: FormData) {
     redirect("/team?error=password");
   }
   getDb().prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(hashPassword(next), current.id);
+  await dropOtherSessions(current.id);
   refresh();
   redirect("/team?password=1");
 }
@@ -236,10 +247,13 @@ export async function updateCustomer(formData: FormData) {
     `UPDATE renewals SET renewal_date = ?
      WHERE customer_id = ? AND stage NOT IN ('Closed won', 'Closed lost')`,
   ).run(renewalDate, id);
+  recordChange(id, current.id, "Updated the account", `${stage} · renewal ${renewalDate ?? "no date"}`);
   refresh();
 }
 
 export async function deleteCustomer(formData: FormData) {
+  const current = await actor();
+  if (current.role !== "owner") return;
   const id = field(formData, "id");
   if (!id) return;
   getDb().prepare("DELETE FROM customers WHERE id = ?").run(id);
@@ -248,6 +262,7 @@ export async function deleteCustomer(formData: FormData) {
 }
 
 export async function addStandardPlan(formData: FormData) {
+  await actor();
   const customerId = field(formData, "customerId");
   if (!customerId) return;
   const db = getDb();
@@ -258,6 +273,7 @@ export async function addStandardPlan(formData: FormData) {
 }
 
 export async function updateMilestone(formData: FormData) {
+  await actor();
   const id = field(formData, "id");
   const status = field(formData, "status");
   const targetDate = dateOrNull(formData, "targetDate");
@@ -267,6 +283,7 @@ export async function updateMilestone(formData: FormData) {
 }
 
 export async function createMeeting(formData: FormData) {
+  const current = await actor();
   const customerId = field(formData, "customerId");
   const title = field(formData, "title");
   const meetingDate = field(formData, "meetingDate");
@@ -275,16 +292,23 @@ export async function createMeeting(formData: FormData) {
   const outcome = field(formData, "outcome");
   const nextSteps = field(formData, "nextSteps");
   if (!customerId || !title || !meetingDate || !isOneOf(type, MEETING_TYPES) || !isOneOf(sentiment, SENTIMENTS)) return;
-  getDb()
-    .prepare(
-      `INSERT INTO meetings (id, customer_id, title, meeting_date, type, sentiment, outcome, next_steps)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    )
-    .run(crypto.randomUUID(), customerId, title, meetingDate, type, sentiment, outcome, nextSteps);
+  const db = getDb();
+  db.prepare(
+    `INSERT INTO meetings (id, customer_id, title, meeting_date, type, sentiment, outcome, next_steps)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(crypto.randomUUID(), customerId, title, meetingDate, type, sentiment, outcome, nextSteps);
+  if (formData.get("makeTask") === "on" && nextSteps) {
+    db.prepare(
+      `INSERT INTO tasks (id, customer_id, title, status, due_date, priority, completed_at, assignee_id)
+       VALUES (?, ?, ?, 'Not started', ?, 'Medium', NULL, ?)`,
+    ).run(crypto.randomUUID(), customerId, nextSteps.slice(0, 140), isoDaysFromToday(7), current.id);
+  }
+  recordChange(customerId, current.id, "Logged a meeting", `${title} · ${sentiment}`);
   refresh();
 }
 
 export async function deleteMeeting(formData: FormData) {
+  await actor();
   const id = field(formData, "id");
   if (!id) return;
   getDb().prepare("DELETE FROM meetings WHERE id = ?").run(id);
@@ -292,6 +316,7 @@ export async function deleteMeeting(formData: FormData) {
 }
 
 export async function createWin(formData: FormData) {
+  const current = await actor();
   const customerId = field(formData, "customerId");
   const name = field(formData, "name");
   const type = field(formData, "type");
@@ -306,10 +331,12 @@ export async function createWin(formData: FormData) {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(crypto.randomUUID(), customerId, name, type, impact, arrImpact, winDate, summary);
+  recordChange(customerId, current.id, "Logged a win", name);
   refresh();
 }
 
 export async function deleteWin(formData: FormData) {
+  await actor();
   const id = field(formData, "id");
   if (!id) return;
   getDb().prepare("DELETE FROM wins WHERE id = ?").run(id);
@@ -343,6 +370,7 @@ export async function updateTaskAssignee(formData: FormData) {
 }
 
 export async function updateTaskStatus(formData: FormData) {
+  const current = await actor();
   const id = field(formData, "id");
   const status = field(formData, "status");
   if (!id || !isOneOf(status, TASK_STATUSES)) return;
@@ -350,6 +378,10 @@ export async function updateTaskStatus(formData: FormData) {
     getDb()
       .prepare("UPDATE tasks SET status = ?, completed_at = COALESCE(completed_at, ?) WHERE id = ?")
       .run(status, todayIso(), id);
+    const task = getDb().prepare("SELECT customer_id, title FROM tasks WHERE id = ?").get(id) as
+      | { customer_id: string; title: string }
+      | undefined;
+    if (task) recordChange(task.customer_id, current.id, "Completed a task", task.title);
   } else {
     getDb().prepare("UPDATE tasks SET status = ?, completed_at = NULL WHERE id = ?").run(status, id);
   }
@@ -357,6 +389,7 @@ export async function updateTaskStatus(formData: FormData) {
 }
 
 export async function deleteTask(formData: FormData) {
+  await actor();
   const id = field(formData, "id");
   if (!id) return;
   getDb().prepare("DELETE FROM tasks WHERE id = ?").run(id);
@@ -401,6 +434,7 @@ function applyRenewalOutcome(renewalId: string, previousStage: string, nextStage
 }
 
 export async function updateRenewal(formData: FormData) {
+  await actor();
   const id = field(formData, "id");
   const stage = field(formData, "stage");
   const risk = field(formData, "risk");
@@ -426,6 +460,7 @@ export async function updateRenewal(formData: FormData) {
 }
 
 export async function updateRenewalStage(formData: FormData) {
+  const current = await actor();
   const id = field(formData, "id");
   const stage = field(formData, "stage");
   if (!id || !isOneOf(stage, RENEWAL_STAGES)) return;
@@ -433,11 +468,16 @@ export async function updateRenewalStage(formData: FormData) {
   const existing = db.prepare("SELECT stage FROM renewals WHERE id = ?").get(id) as { stage: string } | undefined;
   if (!existing) return;
   db.prepare("UPDATE renewals SET stage = ? WHERE id = ?").run(stage, id);
+  const renewal = db.prepare("SELECT customer_id, name FROM renewals WHERE id = ?").get(id) as
+    | { customer_id: string; name: string }
+    | undefined;
+  if (renewal) recordChange(renewal.customer_id, current.id, "Moved the renewal", `${renewal.name} → ${stage}`);
   applyRenewalOutcome(id, existing.stage, stage);
   refresh();
 }
 
 export async function createRenewal(formData: FormData) {
+  await actor();
   const customerId = field(formData, "customerId");
   const value = amount(formData, "amount");
   const renewalDate = dateOrNull(formData, "renewalDate");
@@ -458,6 +498,7 @@ export async function createRenewal(formData: FormData) {
 }
 
 export async function deleteRenewal(formData: FormData) {
+  await actor();
   const id = field(formData, "id");
   if (!id) return;
   getDb().prepare("DELETE FROM renewals WHERE id = ?").run(id);
@@ -623,6 +664,20 @@ export async function deleteContact(formData: FormData) {
     primary?.email ?? "",
     row.customer_id,
   );
+  refresh();
+}
+
+export async function createNote(formData: FormData) {
+  const current = await actor();
+  const customerId = field(formData, "customerId");
+  const body = field(formData, "body");
+  if (!customerId || !body) return;
+  const customer = getDb().prepare("SELECT id FROM customers WHERE id = ?").get(customerId);
+  if (!customer) return;
+  getDb()
+    .prepare("INSERT INTO notes (id, customer_id, author_id, body, created_at) VALUES (?, ?, ?, ?, ?)")
+    .run(crypto.randomUUID(), customerId, current.id, body, new Date().toISOString());
+  recordChange(customerId, current.id, "Added a note", body.slice(0, 140));
   refresh();
 }
 

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { AutoForm } from "@/components/auto-form";
 import { Options, PageIntro, Pill, riskTone } from "@/components/ui";
 import { updateRenewalStage } from "@/lib/actions";
-import { RENEWAL_STAGES, isClosedRenewal } from "@/lib/constants";
+import { FORECASTS, RENEWAL_STAGES, isClosedRenewal } from "@/lib/constants";
 import { formatDate, formatDays, formatMoney } from "@/lib/dates";
 import { listRenewals } from "@/lib/queries";
 
@@ -21,7 +21,7 @@ export default async function RenewalsPage({ searchParams }: { searchParams: Pro
     <>
       <PageIntro
         title="Renewals"
-        lede="Move a deal by changing its stage. Closed won starts the next term one year later. Closed lost marks the account churned."
+        lede="Review the forecast, then move a deal by changing its stage. Closed won starts the next term one year later. Closed lost marks the account churned."
       />
       <div className="view-switch">
         <Link className={view === "board" ? "active" : undefined} href={owner ? `/renewals?owner=${encodeURIComponent(owner)}` : "/renewals"}>
@@ -36,6 +36,21 @@ export default async function RenewalsPage({ searchParams }: { searchParams: Pro
           Showing one owner’s renewals. <Link href={view === "list" ? "/renewals?view=list" : "/renewals"}>Show the whole team</Link>
         </p>
       ) : null}
+      <section className="stats">
+        {FORECASTS.map((forecast) => {
+          const open = renewals.filter((renewal) => !isClosedRenewal(renewal.stage) && renewal.forecast === forecast);
+          const total = open.reduce((sum, renewal) => sum + renewal.amount, 0);
+          return (
+            <div className="stat" key={forecast}>
+              <span>{forecast}</span>
+              <strong>{formatMoney(total)}</strong>
+              <small>
+                {open.length} open {open.length === 1 ? "renewal" : "renewals"}
+              </small>
+            </div>
+          );
+        })}
+      </section>
       {view === "board" ? (
         <div className="board">
           {RENEWAL_STAGES.map((stage) => {

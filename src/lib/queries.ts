@@ -117,7 +117,7 @@ export type Contact = {
 
 export type TimelineItem = {
   id: string;
-  kind: "meeting" | "win" | "task" | "email";
+  kind: "meeting" | "win" | "task" | "email" | "note";
   date: string | null;
   title: string;
   detail: string;
@@ -492,12 +492,54 @@ export function listUnmatchedEvents(userId: string) {
   return rows.map((row) => ({ id: row.id, title: row.title, date: row.meeting_date, attendees: row.attendees }));
 }
 
+export type AccountHistory = {
+  id: string;
+  action: string;
+  detail: string;
+  at: string;
+  actorName: string | null;
+};
+
+export function listHistory(customerId: string): AccountHistory[] {
+  const rows = getDb()
+    .prepare(
+      `SELECT a.id, a.action, a.detail, a.at, u.name AS actor_name
+       FROM audit_log a
+       LEFT JOIN users u ON u.id = a.actor_id
+       WHERE a.customer_id = ?
+       ORDER BY a.at DESC
+       LIMIT 12`,
+    )
+    .all(customerId) as Array<{ id: string; action: string; detail: string; at: string; actor_name: string | null }>;
+  return rows.map((row) => ({
+    id: row.id,
+    action: row.action,
+    detail: row.detail,
+    at: row.at.slice(0, 10),
+    actorName: row.actor_name,
+  }));
+}
+
 export function getTimeline(customerId: string): TimelineItem[] {
   const meetings = listMeetings().filter((meeting) => meeting.customerId === customerId);
   const wins = listWins().filter((win) => win.customerId === customerId);
   const tasks = listTasks().filter((task) => task.customerId === customerId && task.status === "Done");
   const emails = listEmails(customerId);
+  const notes = getDb()
+    .prepare(
+      `SELECT n.id, n.body, n.created_at, u.name AS author_name
+       FROM notes n LEFT JOIN users u ON u.id = n.author_id
+       WHERE n.customer_id = ?`,
+    )
+    .all(customerId) as Array<{ id: string; body: string; created_at: string; author_name: string | null }>;
   const items: TimelineItem[] = [
+    ...notes.map((note) => ({
+      id: note.id,
+      kind: "note" as const,
+      date: note.created_at.slice(0, 10),
+      title: note.body,
+      detail: note.author_name ?? "",
+    })),
     ...emails.map((email) => ({
       id: email.id,
       kind: "email" as const,
@@ -550,6 +592,29 @@ export function getHome(ownerId: string | null) {
   const atRisk = customers
     .filter((customer) => customer.health === "At risk")
     .sort((a, b) => (a.renewalDate ?? "9999").localeCompare(b.renewalDate ?? "9999"));
+  const quietBefore = isoDaysFromToday(-21);
+  const pastMeetings = getDb()
+    .prepare("SELECT customer_id, meeting_date, sentiment FROM meetings WHERE meeting_date <= ? ORDER BY meeting_date DESC")
+    .all(today) as Array<{ customer_id: string; meeting_date: string; sentiment: string }>;
+  const latestMeeting = new Map<string, { date: string; sentiment: string }>();
+  for (const meeting of pastMeetings) {
+    if (!latestMeeting.has(meeting.customer_id)) {
+      latestMeeting.set(meeting.customer_id, { date: meeting.meeting_date, sentiment: meeting.sentiment });
+    }
+  }
+  const needsTouch = customers.flatMap((customer) => {
+    const renewingSoon = customer.daysToRenewal !== null && customer.daysToRenewal <= 30;
+    if (customer.health !== "At risk" && !renewingSoon) return [];
+    const last = latestMeeting.get(customer.id);
+    const reason = !last
+      ? "No meeting on record"
+      : last.sentiment === "Concerned"
+        ? "Last meeting was concerned"
+        : last.date < quietBefore
+          ? "No meeting in 21 days"
+          : "";
+    return reason ? [{ id: customer.id, name: customer.name, reason }] : [];
+  });
   const openAlerts = listOpenAlerts(ownerId);
 
   const healthChart = HEALTH.map((health) => ({
@@ -572,6 +637,7 @@ export function getHome(ownerId: string | null) {
     arrChart,
     upcomingRenewals: renewals.slice(0, 6),
     atRisk,
+    needsTouch,
     upcomingMeetings,
     openTasks: tasks.slice(0, 6),
     recentWins: wins,

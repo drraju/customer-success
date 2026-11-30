@@ -20,7 +20,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
         <div>
           <h1>Today</h1>
           <p>
-            {formatLongDate()} · {team ? "Everyone's book" : `${user.name}'s book`}. Health is calculated, and alerts open from it.
+            {formatLongDate()} · {team ? "Everyone's book" : `${user.name}'s book`}. Start with accounts that need a touch.
           </p>
         </div>
         <div className="view-switch">
@@ -59,6 +59,17 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
         <BarChart title="ARR by health" rows={home.arrChart} format="money" />
       </section>
       <section className="home-lists">
+        <article className="card">
+          <h2>Needs a touch</h2>
+          {home.needsTouch.length === 0 ? <p className="empty">No at-risk or soon-to-renew account is waiting on you.</p> : null}
+          {home.needsTouch.map((account) => (
+            <Link className="row-link" key={account.id} href={`/customers/${account.id}?tab=meetings`}>
+              <strong>{account.name}</strong>
+              <span>{account.reason}</span>
+              <span>Log a meeting</span>
+            </Link>
+          ))}
+        </article>
         <article className="card">
           <div className="card-head">
             <h2>Alerts</h2>

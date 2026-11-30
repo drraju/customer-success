@@ -200,6 +200,13 @@ export function seedIfEmpty(db: DatabaseSync) {
     insertContact.run("ct_acme", "cust_acme", "Priya Shah", "priya@acme.example", "Champion", 1);
     insertContact.run("ct_globex", "cust_globex", "Sam Ortiz", "sam@globex.example", "Champion", 1);
 
+    db.prepare("INSERT INTO notes (id, customer_id, author_id, body, created_at) VALUES (?, ?, NULL, ?, ?)").run(
+      "note_northwind",
+      "cust_northwind",
+      "Sponsor missed the renewal check-in. Send the usage summary before the executive call.",
+      createdAt,
+    );
+
     db.exec("COMMIT");
   } catch (error) {
     db.exec("ROLLBACK");

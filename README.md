@@ -20,7 +20,30 @@ To rebuild after a code change:
 docker compose up --build
 ```
 
-Stopping the container does not delete the volume. Accounts, meetings, and the owner login stay where they are.
+Stopping the container does not delete the volume. Accounts, meetings, and the owner login stay where they are. The container restarts unless you stop it, and Docker checks `http://localhost:3000/api/health`.
+
+## Production
+
+Put the container behind HTTPS and set `COOKIE_SECURE=1` so the session cookie is only sent on HTTPS. Leave that unset for local HTTP.
+
+```yaml
+environment:
+  DATABASE_PATH: /data/cs.db
+  COOKIE_SECURE: "1"
+  SEED_SAMPLE: "0"
+```
+
+`SEED_SAMPLE=0` starts an empty book. The default includes Northwind, Acme, and Globex when the database has no accounts.
+
+Only the owner can delete an account. Teammates can still edit the book. Sign-in locks an email for 15 minutes after 8 failures. Changing a password signs out that person's other sessions.
+
+Copy the database while the container is running:
+
+```bash
+docker run --rm -v customer-success_cs-data:/data -v "$PWD":/backup alpine cp /data/cs.db /backup/cs-backup.db
+```
+
+Keep that file, and `secret` from the same volume, together. The secret decrypts saved mailbox passwords.
 
 A fresh database includes three sample accounts: Northwind, Acme, and Globex. They can be deleted in the app.
 
@@ -49,7 +72,15 @@ The signed-in app uses one left-hand navigation. Home can show **Mine** or **Tea
 
 **Sync.** Each person can save a calendar address (an `http` or `https` `.ics` feed) and an IMAP mailbox. Events and messages are matched to contact email addresses. A calendar event that matches nobody can be assigned to an account or dismissed.
 
-**Team.** The owner adds teammates and can remove them. Anyone can change their own password.
+**Team.** The owner adds teammates and can remove them. Anyone can change their own password. Only the owner can delete an account.
+
+## How a customer success manager uses it
+
+1. Open Home. **Needs a touch** is the list of at-risk accounts, and accounts renewing inside 30 days, that have a concerned last meeting, no meeting on record, or no meeting in 21 days.
+2. Open that account and log the meeting. Write the next steps and leave **Add the next steps as a task** checked. The task is due in seven days and assigned to you.
+3. Add a note on the timeline when the useful detail is not a meeting. History records who updated the account, logged the meeting or win, completed a task, or moved the renewal.
+4. On Renewals, read Commit, Best case, Pipeline, and Omitted before moving a deal. Closed won opens the next term. Closed lost marks the account Churned.
+5. Clear the task when the follow-up is done. It leaves the open list and stays on the account timeline.
 
 ## Health
 

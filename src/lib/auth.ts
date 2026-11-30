@@ -107,21 +107,51 @@ export async function getCurrentUser() {
   return asUser(row);
 }
 
+function sessionCookie(maxAge: number) {
+  return {
+    httpOnly: true,
+    sameSite: "lax" as const,
+    path: "/",
+    maxAge,
+    secure: process.env.COOKIE_SECURE === "1",
+  };
+}
+
+export function loginBlocked(email: string) {
+  const since = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+  const row = getDb().prepare("SELECT COUNT(*) AS n FROM login_attempts WHERE email = ? AND at > ?").get(normalizeEmail(email), since) as {
+    n: number;
+  };
+  return row.n >= 8;
+}
+
+export function recordLoginFailure(email: string) {
+  const db = getDb();
+  const normalized = normalizeEmail(email);
+  db.prepare("INSERT INTO login_attempts (email, at) VALUES (?, ?)").run(normalized, new Date().toISOString());
+  db.prepare("DELETE FROM login_attempts WHERE at < ?").run(new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString());
+}
+
+export function clearLoginFailures(email: string) {
+  getDb().prepare("DELETE FROM login_attempts WHERE email = ?").run(normalizeEmail(email));
+}
+
 export async function startSession(userId: string) {
   const token = randomBytes(32).toString("hex");
   const expires = new Date(Date.now() + SESSION_MS).toISOString();
   getDb().prepare("INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)").run(token, userId, expires);
-  (await cookies()).set(COOKIE, token, {
-    httpOnly: true,
-    sameSite: "lax",
-    path: "/",
-    maxAge: SESSION_MS / 1000,
-  });
+  (await cookies()).set(COOKIE, token, sessionCookie(SESSION_MS / 1000));
 }
 
 export async function clearSession() {
   const jar = await cookies();
   const token = jar.get(COOKIE)?.value;
   if (token) getDb().prepare("DELETE FROM sessions WHERE token = ?").run(token);
-  jar.set(COOKIE, "", { httpOnly: true, sameSite: "lax", path: "/", maxAge: 0 });
+  jar.set(COOKIE, "", sessionCookie(0));
+}
+
+export async function dropOtherSessions(userId: string) {
+  const token = (await cookies()).get(COOKIE)?.value;
+  if (!token) return;
+  getDb().prepare("DELETE FROM sessions WHERE user_id = ? AND token != ?").run(userId, token);
 }

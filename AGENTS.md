@@ -16,7 +16,8 @@ Guidance for coding agents in this repository. The product is a single Dockerize
 - `src/app/(workspace)/layout.tsx` redirects to `/setup` when there are no users, otherwise to `/login`.
 - Do not add `src/middleware.ts`. A middleware auth header is not visible to `headers()` here and will redirect `/setup` onto itself.
 - Server actions are in `src/lib/actions.ts`. Reads are in `src/lib/queries.ts`. The database opens in `src/lib/db.ts`.
-- Session cookie is `cs_session`, `httpOnly`, `sameSite=lax`, path `/`, 30 days. Do not set `Secure`. The app is served over local HTTP.
+- Session cookie is `cs_session`, `httpOnly`, `sameSite=lax`, path `/`, 30 days. `secure` is on only when `COOKIE_SECURE=1`. Leave that unset for local HTTP.
+- Every mutation except creating the owner and signing in calls `actor()`. Deleting an account is owner-only. Do not add a write that skips that check.
 
 ## Product rules
 
@@ -26,6 +27,7 @@ Guidance for coding agents in this repository. The product is a single Dockerize
 - Closed won starts the next renewal one year later and moves the account renewal date. Closed lost sets the account stage to Churned, clears the renewal date, and Home leaves that account out of the active book.
 - Contacts are the people on an account. The primary contact is copied onto `customers.primary_contact` and `customers.contact_email`. Calendar and mail matching uses every contact email.
 - New accounts start with the six phases in `PHASES`. Seed accounts are Northwind, Acme, and Globex. The UI can delete them.
+- Home **Needs a touch** is at-risk or inside-30-day accounts whose last meeting was concerned, missing, or older than 21 days. A meeting can create a follow-up task from its next steps. Notes and `audit_log` are the account record.
 - Do not add a rules engine, score builder, surveys, product-usage analytics, people maps, journey automation, AI, or CRM sync.
 
 ## Data and git

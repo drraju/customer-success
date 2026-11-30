@@ -6,6 +6,7 @@ import {
   addStandardPlan,
   createContact,
   createMeeting,
+  createNote,
   createRenewal,
   createTask,
   createWin,
@@ -38,7 +39,7 @@ import {
   isClosedRenewal,
 } from "@/lib/constants";
 import { formatDate, formatDays, formatMoney } from "@/lib/dates";
-import { getCustomer, getTimeline, listContacts, listMeetings, listMilestones, listRenewals, listTasks, listWins } from "@/lib/queries";
+import { getCustomer, getTimeline, listContacts, listHistory, listMeetings, listMilestones, listRenewals, listTasks, listWins } from "@/lib/queries";
 
 export const dynamic = "force-dynamic";
 
@@ -72,6 +73,7 @@ export default async function CustomerPage({
   const tasks = listTasks().filter((task) => task.customerId === id);
   const openRenewal = renewals.find((renewal) => !isClosedRenewal(renewal.stage)) ?? null;
   const timeline = getTimeline(id);
+  const history = listHistory(id);
   const people = listUsers();
   const currentUser = await getCurrentUser();
 
@@ -227,18 +229,31 @@ export default async function CustomerPage({
                 </button>
               </div>
             </form>
-            <div className="form-actions">
-              <ConfirmSubmit
-                action={deleteCustomer}
-                fields={{ id: customer.id }}
-                label="Delete account"
-                message="Delete this account and its meetings, wins, renewals, tasks, and success plan?"
-              />
-            </div>
+            {currentUser?.role === "owner" ? (
+              <div className="form-actions">
+                <ConfirmSubmit
+                  action={deleteCustomer}
+                  fields={{ id: customer.id }}
+                  label="Delete account"
+                  message="Delete this account and its meetings, wins, renewals, tasks, and success plan?"
+                />
+              </div>
+            ) : null}
           </section>
           <section className="card">
             <h2>Timeline</h2>
-            {timeline.length === 0 ? <Empty>Meetings, emails, wins, and completed tasks show up here.</Empty> : null}
+            <form action={createNote} className="form-grid">
+              <input type="hidden" name="customerId" value={customer.id} />
+              <Field label="Note" wide>
+                <textarea name="body" required placeholder="What happened, and what you will do next" />
+              </Field>
+              <div className="form-actions wide">
+                <button className="btn primary" type="submit">
+                  Add note
+                </button>
+              </div>
+            </form>
+            {timeline.length === 0 ? <Empty>Notes, meetings, emails, wins, and completed tasks show up here.</Empty> : null}
             <ol className="timeline">
               {timeline.map((item) => (
                 <li key={`${item.kind}-${item.id}`}>
@@ -250,6 +265,23 @@ export default async function CustomerPage({
                 </li>
               ))}
             </ol>
+            {history.length > 0 ? (
+              <>
+                <h2>History</h2>
+                <ol className="timeline">
+                  {history.map((entry) => (
+                    <li key={entry.id}>
+                      <div className="kind">
+                        {formatDate(entry.at)}
+                        {entry.actorName ? ` · ${entry.actorName}` : ""}
+                      </div>
+                      <strong>{entry.action}</strong>
+                      {entry.detail ? <p className="muted">{entry.detail}</p> : null}
+                    </li>
+                  ))}
+                </ol>
+              </>
+            ) : null}
           </section>
         </div>
       ) : null}
@@ -308,8 +340,12 @@ export default async function CustomerPage({
                 <textarea name="outcome" />
               </Field>
               <Field label="Next steps" wide>
-                <textarea name="nextSteps" />
+                <textarea name="nextSteps" placeholder="This becomes a task due in 7 days" />
               </Field>
+              <label className="check wide">
+                <input name="makeTask" type="checkbox" defaultChecked />
+                Add the next steps as a task
+              </label>
               <div className="form-actions wide">
                 <button className="btn primary" type="submit">
                   Save meeting
