@@ -187,7 +187,7 @@ export default async function CustomerPage({
                   {contact.leftOn ? ` · Left ${formatDate(contact.leftOn)}` : ""}
                 </p>
                 <p className="muted">
-                  {contact.lastTouch ? `Last meeting or email ${formatDate(contact.lastTouch)}` : "No meeting or email yet"}
+                  {contact.lastTouch ? `Last meeting, note, or email ${formatDate(contact.lastTouch)}` : "No meeting, note, or email yet"}
                 </p>
                 <div className="inline-actions">
                   {contact.role === "Champion" || contact.role === "Executive sponsor" ? (
@@ -294,6 +294,16 @@ export default async function CustomerPage({
             <h2>Timeline</h2>
             <form action={createNote} className="form-grid">
               <input type="hidden" name="customerId" value={customer.id} />
+              <Field label="With">
+                <select name="contactId" defaultValue="">
+                  <option value="">Account</option>
+                  {contacts.map((person) => (
+                    <option key={person.id} value={person.id}>
+                      {person.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
               <Field label="Note" wide>
                 <textarea name="body" required placeholder="What happened, and what you will do next" />
               </Field>

@@ -238,6 +238,7 @@ export async function updateCustomer(formData: FormData) {
   const current = await actor();
   const ownerId = chosenUser(field(formData, "ownerId"), current.id);
   const db = getDb();
+  const previous = db.prepare("SELECT renewal_date FROM customers WHERE id = ?").get(id) as { renewal_date: string | null } | undefined;
   db.prepare(
     `UPDATE customers
      SET stage = ?, arr = ?, renewal_date = ?, primary_contact = ?, contact_email = ?, owner_id = ?, next_touch_date = ?
@@ -249,6 +250,9 @@ export async function updateCustomer(formData: FormData) {
      WHERE customer_id = ? AND stage NOT IN ('Closed won', 'Closed lost')`,
   ).run(renewalDate, id);
   recordChange(id, current.id, "Updated the account", `${stage} · renewal ${renewalDate ?? "no date"}`);
+  if (previous?.renewal_date && renewalDate && renewalDate > previous.renewal_date) {
+    recordChange(id, current.id, "Moved the renewal date", `${previous.renewal_date} → ${renewalDate}`);
+  }
   refresh();
 }
 
@@ -458,7 +462,7 @@ export async function updateRenewal(formData: FormData) {
   const db = getDb();
   const existing = db
     .prepare(
-      `SELECT customer_id, name, stage, forecast, close_blocker, decision_maker, commercial_step, commercial_step_date
+      `SELECT customer_id, name, stage, forecast, renewal_date, close_blocker, decision_maker, commercial_step, commercial_step_date
        FROM renewals WHERE id = ?`,
     )
     .get(id) as
@@ -467,6 +471,7 @@ export async function updateRenewal(formData: FormData) {
         name: string;
         stage: string;
         forecast: string;
+        renewal_date: string | null;
         close_blocker: string;
         decision_maker: string;
         commercial_step: string;
@@ -482,6 +487,9 @@ export async function updateRenewal(formData: FormData) {
   ).run(value, stage, risk, forecast, renewalDate, notes, closeBlocker, decisionMaker, commercialStep, commercialStepDate, id);
   if (existing.stage !== stage) recordChange(existing.customer_id, current.id, "Moved the renewal", `${existing.name} → ${stage}`);
   if (existing.forecast !== forecast) recordChange(existing.customer_id, current.id, "Updated the forecast", `${existing.forecast} → ${forecast}`);
+  if (existing.renewal_date && renewalDate && renewalDate > existing.renewal_date) {
+    recordChange(existing.customer_id, current.id, "Moved the renewal date", `${existing.renewal_date} → ${renewalDate}`);
+  }
   const closeChanged =
     existing.close_blocker !== closeBlocker ||
     existing.decision_maker !== decisionMaker ||
@@ -771,12 +779,22 @@ export async function createNote(formData: FormData) {
   const customerId = field(formData, "customerId");
   const body = field(formData, "body");
   if (!customerId || !body) return;
-  const customer = getDb().prepare("SELECT id FROM customers WHERE id = ?").get(customerId);
+  const db = getDb();
+  const customer = db.prepare("SELECT id FROM customers WHERE id = ?").get(customerId);
   if (!customer) return;
-  getDb()
-    .prepare("INSERT INTO notes (id, customer_id, author_id, body, created_at) VALUES (?, ?, ?, ?, ?)")
-    .run(crypto.randomUUID(), customerId, current.id, body, new Date().toISOString());
-  recordChange(customerId, current.id, "Added a note", body.slice(0, 140));
+  const contactId = field(formData, "contactId");
+  const contact = contactId
+    ? (db.prepare("SELECT id, name FROM contacts WHERE id = ? AND customer_id = ?").get(contactId, customerId) as { id: string; name: string } | undefined)
+    : undefined;
+  db.prepare("INSERT INTO notes (id, customer_id, author_id, contact_id, body, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(
+    crypto.randomUUID(),
+    customerId,
+    current.id,
+    contact?.id ?? null,
+    body,
+    new Date().toISOString(),
+  );
+  recordChange(customerId, current.id, "Added a note", contact ? `${contact.name}: ${body.slice(0, 120)}` : body.slice(0, 140));
   refresh();
 }
 

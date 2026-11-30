@@ -64,7 +64,7 @@ The signed-in app uses one left-hand navigation. Home can show **Mine** or **Tea
 - Success plan is the phase list: Kickoff, Onboarding, Adoption, Value, Expansion, and Renewal. Each phase is Not started, In progress, Blocked, or Done, with an optional target date.
 - Meetings, Wins, Renewal, and Tasks are edited on the account and also appear on their own pages.
 
-**Renewals.** A stage board and an upcoming list. Stages are Not started, In progress, Negotiation, Committed, Closed won, and Closed lost. Forecast is Commit, Best case, Pipeline, or Omitted. Risk is Low, Medium, or High. Each open renewal has a close plan: blocker, decision maker, next commercial step, and the date of that step. This week shows forecast, stage, and close-plan changes from the last 7 days, and the open deals with no update. Inside 90 days the renewal has a fixed checklist. Marking a step done adds a task due in 7 days. Closed won keeps that deal and opens the next term one year later. Closed lost marks the account Churned and removes it from the Home book.
+**Renewals.** Forecast, a stage board, and an upcoming list. Forecast groups open deals into this quarter and the next, with Commit, Best case, Pipeline, and Omitted totals, the close plan on each deal, and a Slipped list for a date that moved out, a forecast that dropped, or a deal with no update in 7 days. Stages are Not started, In progress, Negotiation, Committed, Closed won, and Closed lost. Risk is Low, Medium, or High. Inside 90 days the renewal has a fixed checklist. Marking a step done adds a task due in 7 days. Closed won keeps that deal and opens the next term one year later. Closed lost marks the account Churned and removes it from the Home book.
 
 **Tasks.** A board of Not started, In progress, and Done. Each card has an account, due date, priority, and assignee.
 
@@ -80,7 +80,8 @@ The signed-in app uses one left-hand navigation. Home can show **Mine** or **Tea
 2. Open the account brief before the call. It holds the goal for this term, what is blocking value, the renewal story, and the single next step.
 3. Log the meeting, choose who it was with, and set the next touch date. Write the next steps and leave **Add the next steps as a task** checked. The task is due in seven days and assigned to you.
 4. On the renewal, keep the close plan current: blocker, decision maker, next commercial step, and its date. Inside 90, 60, and 30 days, mark the checklist. Each completed step becomes a task.
-5. On Renewals, read Commit, Best case, Pipeline, and Omitted, then **This week** for what moved and which deals had no update. Closed won opens the next term. Closed lost marks the account Churned.
+5. On Renewals, open **Forecast**. Read this quarter and the next, then **Slipped** for a date that moved out, a forecast that dropped, or a deal with no update. Closed won opens the next term. Closed lost marks the account Churned.
+6. A meeting or note that names the champion or sponsor counts as their last touch. An account with a future next-touch date and a meeting that was not concerned leaves **Needs a touch**. A concerned meeting, a champion who left, or a silent sponsor stays on the list.
 
 ## Health
 

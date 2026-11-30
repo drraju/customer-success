@@ -4,16 +4,24 @@ import { Options, PageIntro, Pill, riskTone } from "@/components/ui";
 import { updateRenewalStage } from "@/lib/actions";
 import { FORECASTS, RENEWAL_STAGES, isClosedRenewal } from "@/lib/constants";
 import { formatDate, formatDays, formatMoney } from "@/lib/dates";
-import { forecastMovement, listRenewals } from "@/lib/queries";
+import { forecastMovement, listRenewals, quarterForecast } from "@/lib/queries";
 
 export const dynamic = "force-dynamic";
 
 export default async function RenewalsPage({ searchParams }: { searchParams: Promise<{ view?: string; owner?: string }> }) {
   const params = await searchParams;
-  const view = params.view === "list" ? "list" : "board";
+  const view = params.view === "list" ? "list" : params.view === "forecast" ? "forecast" : "board";
   const owner = params.owner ?? "";
   const renewals = listRenewals().filter((renewal) => !owner || renewal.customerOwnerId === owner);
   const week = forecastMovement(owner);
+  const quarters = view === "forecast" ? quarterForecast(owner) : null;
+  const linkFor = (next: "forecast" | "board" | "list") => {
+    const query = new URLSearchParams();
+    if (next !== "board") query.set("view", next);
+    if (owner) query.set("owner", owner);
+    const value = query.toString();
+    return value ? `/renewals?${value}` : "/renewals";
+  };
   const upcoming = renewals.filter(
     (renewal) => !isClosedRenewal(renewal.stage) && ["Overdue", "Next 30 days", "Next 90 days"].includes(renewal.renewalWindow),
   );
@@ -22,21 +30,75 @@ export default async function RenewalsPage({ searchParams }: { searchParams: Pro
     <>
       <PageIntro
         title="Renewals"
-        lede="Review the forecast and what moved this week, then move a deal by changing its stage. Closed won starts the next term one year later. Closed lost marks the account churned."
+        lede="Open Forecast for this quarter and the next. A date that moves out, a forecast that drops, or a deal with no update shows under Slipped."
       />
       <div className="view-switch">
-        <Link className={view === "board" ? "active" : undefined} href={owner ? `/renewals?owner=${encodeURIComponent(owner)}` : "/renewals"}>
+        <Link className={view === "forecast" ? "active" : undefined} href={linkFor("forecast")}>
+          Forecast
+        </Link>
+        <Link className={view === "board" ? "active" : undefined} href={linkFor("board")}>
           Board
         </Link>
-        <Link className={view === "list" ? "active" : undefined} href={owner ? `/renewals?view=list&owner=${encodeURIComponent(owner)}` : "/renewals?view=list"}>
+        <Link className={view === "list" ? "active" : undefined} href={linkFor("list")}>
           Upcoming list
         </Link>
       </div>
       {owner ? (
         <p className="lede" style={{ marginTop: -6 }}>
-          Showing one owner’s renewals. <Link href={view === "list" ? "/renewals?view=list" : "/renewals"}>Show the whole team</Link>
+          Showing one owner’s renewals. <Link href={view === "board" ? "/renewals" : `/renewals?view=${view}`}>Show the whole team</Link>
         </p>
       ) : null}
+      {quarters ? (
+        <>
+          {quarters.quarters.map((quarter) => (
+            <section className="card" key={quarter.key}>
+              <h2>{quarter.label}</h2>
+              <div className="stats">
+                {quarter.totals.map((total) => (
+                  <div className="stat" key={total.forecast}>
+                    <span>{total.forecast}</span>
+                    <strong>{formatMoney(total.amount)}</strong>
+                    <small>
+                      {total.count} {total.count === 1 ? "renewal" : "renewals"}
+                    </small>
+                  </div>
+                ))}
+              </div>
+              {quarter.deals.length === 0 ? <p className="empty">No open renewals in this quarter.</p> : null}
+              {quarter.deals.map((deal) => (
+                <Link className="row-link" key={deal.id} href={`/customers/${deal.customerId}?tab=renewal`}>
+                  <strong>{deal.customerName}</strong>
+                  <span>
+                    {deal.forecast}
+                    {deal.decisionMaker ? ` · ${deal.decisionMaker}` : ""}
+                    {deal.commercialStep ? ` · ${deal.commercialStep}` : ""}
+                    {deal.closeBlocker ? ` · ${deal.closeBlocker}` : ""}
+                  </span>
+                  <span className="money">{formatMoney(deal.amount)}</span>
+                </Link>
+              ))}
+            </section>
+          ))}
+          <section className="card">
+            <h2>Slipped</h2>
+            {quarters.slips.length === 0 ? <p className="empty">No renewal date moved out and no forecast dropped in the last 7 days.</p> : null}
+            {quarters.slips.map((slip) => (
+              <Link className="row-link" key={slip.id} href={`/customers/${slip.customerId}?tab=renewal`}>
+                <strong>{slip.customerName}</strong>
+                <span>
+                  {slip.action}. {slip.detail}
+                </span>
+                <span>{formatDate(slip.at)}</span>
+              </Link>
+            ))}
+            {quarters.quiet.length > 0 ? (
+              <p className="muted">No update this week: {quarters.quiet.map((renewal) => renewal.customerName).join(", ")}.</p>
+            ) : null}
+          </section>
+        </>
+      ) : null}
+      {view === "forecast" ? null : (
+      <>
       <section className="stats">
         {FORECASTS.map((forecast) => {
           const open = renewals.filter((renewal) => !isClosedRenewal(renewal.stage) && renewal.forecast === forecast);
@@ -152,6 +214,8 @@ export default async function RenewalsPage({ searchParams }: { searchParams: Pro
             </tbody>
           </table>
         </div>
+      )}
+      </>
       )}
     </>
   );

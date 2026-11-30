@@ -1,11 +1,12 @@
 import "server-only";
 
 import { getDb } from "@/lib/db";
-import { daysUntil, renewalWindow, todayIso, isoDaysFromToday } from "@/lib/dates";
+import { daysUntil, isoDaysFromToday, quarterKey, quarterOffset, renewalWindow, todayIso } from "@/lib/dates";
 import { syncAlerts } from "@/lib/alerts";
 import { stakeholderSignals, syncStakeholderAlerts } from "@/lib/stakeholders";
 import { calculateHealth, type HealthFactor } from "@/lib/health";
 import {
+  FORECASTS,
   HEALTH,
   type Forecast,
   type Health,
@@ -290,7 +291,13 @@ export function listContacts(customerId: string): Contact[] {
   return rows.map((row) => {
     const meeting = meetingTouch.get(row.id) ?? null;
     const email = row.email ? (emailTouch.get(row.email.toLowerCase()) ?? null) : null;
-    const lastTouch = meeting && email ? (meeting > email ? meeting : email) : (meeting ?? email);
+    const note = (
+      getDb().prepare("SELECT MAX(substr(created_at, 1, 10)) AS last_date FROM notes WHERE contact_id = ? AND substr(created_at, 1, 10) <= ?").get(row.id, today) as {
+        last_date: string | null;
+      }
+    ).last_date;
+    const dates = [meeting, email, note].filter((value): value is string => Boolean(value));
+    const lastTouch = dates.sort().at(-1) ?? null;
     return {
       id: row.id,
       customerId: row.customer_id,
@@ -422,7 +429,7 @@ export function forecastMovement(ownerId: string) {
       `SELECT a.id, a.action, a.detail, a.at, c.id AS customer_id, c.name AS customer_name
        FROM audit_log a
        JOIN customers c ON c.id = a.customer_id
-       WHERE a.action IN ('Moved the renewal', 'Updated the forecast', 'Updated the close plan')
+       WHERE a.action IN ('Moved the renewal', 'Moved the renewal date', 'Updated the forecast', 'Updated the close plan')
          AND a.at >= ?
          AND (? = '' OR c.owner_id = ?)
        ORDER BY a.at DESC`,
@@ -443,6 +450,41 @@ export function forecastMovement(ownerId: string) {
     })),
     quiet,
   };
+}
+
+const FORECAST_RANK: Record<Forecast, number> = { Commit: 0, "Best case": 1, Pipeline: 2, Omitted: 3 };
+
+function forecastDropped(detail: string) {
+  const [from, to] = detail.split(" → ");
+  if (!from || !to || !(from in FORECAST_RANK) || !(to in FORECAST_RANK)) return false;
+  return FORECAST_RANK[to as Forecast] > FORECAST_RANK[from as Forecast];
+}
+
+function inForecastHorizon(date: string | null) {
+  if (!date) return false;
+  const key = quarterKey(date);
+  return key <= quarterOffset(0).key || key === quarterOffset(1).key;
+}
+
+export function quarterForecast(ownerId: string) {
+  const open = listRenewals().filter((renewal) => !isClosedRenewal(renewal.stage) && (!ownerId || renewal.customerOwnerId === ownerId));
+  const quarters = [0, 1].map((offset) => {
+    const quarter = quarterOffset(offset);
+    const deals =
+      offset === 0
+        ? open.filter((renewal) => renewal.renewalDate !== null && quarterKey(renewal.renewalDate) <= quarter.key)
+        : open.filter((renewal) => renewal.renewalDate !== null && quarterKey(renewal.renewalDate) === quarter.key);
+    const totals = FORECASTS.map((forecast) => ({
+      forecast,
+      amount: deals.filter((deal) => deal.forecast === forecast).reduce((sum, deal) => sum + deal.amount, 0),
+      count: deals.filter((deal) => deal.forecast === forecast).length,
+    }));
+    return { ...quarter, deals, totals };
+  });
+  const movement = forecastMovement(ownerId);
+  const slips = movement.moves.filter((move) => move.action === "Moved the renewal date" || (move.action === "Updated the forecast" && forecastDropped(move.detail)));
+  const quiet = movement.quiet.filter((renewal) => inForecastHorizon(renewal.renewalDate));
+  return { quarters, slips, quiet };
 }
 
 export function listMilestones(customerId: string) {
@@ -664,18 +706,20 @@ export function getTimeline(customerId: string): TimelineItem[] {
   const emails = listEmails(customerId);
   const notes = getDb()
     .prepare(
-      `SELECT n.id, n.body, n.created_at, u.name AS author_name
-       FROM notes n LEFT JOIN users u ON u.id = n.author_id
+      `SELECT n.id, n.body, n.created_at, u.name AS author_name, p.name AS contact_name
+       FROM notes n
+       LEFT JOIN users u ON u.id = n.author_id
+       LEFT JOIN contacts p ON p.id = n.contact_id
        WHERE n.customer_id = ?`,
     )
-    .all(customerId) as Array<{ id: string; body: string; created_at: string; author_name: string | null }>;
+    .all(customerId) as Array<{ id: string; body: string; created_at: string; author_name: string | null; contact_name: string | null }>;
   const items: TimelineItem[] = [
     ...notes.map((note) => ({
       id: note.id,
       kind: "note" as const,
       date: note.created_at.slice(0, 10),
       title: note.body,
-      detail: note.author_name ?? "",
+      detail: [note.contact_name, note.author_name].filter(Boolean).join(" · "),
     })),
     ...emails.map((email) => ({
       id: email.id,
@@ -752,9 +796,11 @@ export function getHome(ownerId: string | null) {
   const needsTouch = customers.flatMap((customer) => {
     const stakeholder = signalByCustomer.get(customer.id);
     if (stakeholder) return [{ id: customer.id, name: customer.name, reason: stakeholder }];
+    const last = latestMeeting.get(customer.id);
+    const scheduled = customer.nextTouchDate !== null && customer.nextTouchDate > today;
+    if (scheduled && last && last.sentiment !== "Concerned") return [];
     const renewingSoon = customer.daysToRenewal !== null && customer.daysToRenewal <= 30;
     if (customer.health !== "At risk" && !renewingSoon) return [];
-    const last = latestMeeting.get(customer.id);
     const reason = !last
       ? "No meeting on record"
       : last.sentiment === "Concerned"

@@ -29,6 +29,22 @@ export function daysUntil(iso: string) {
   return Math.round((target.getTime() - start.getTime()) / 86400000);
 }
 
+export function quarterOffset(offset: number) {
+  const now = new Date();
+  const index = now.getFullYear() * 4 + Math.floor(now.getMonth() / 3) + offset;
+  const year = Math.floor(index / 4);
+  const quarter = (index % 4) + 1;
+  const key = `${year} Q${quarter}`;
+  const label = offset === 0 ? `This quarter · ${key}` : `Next quarter · ${key}`;
+  return { key, label };
+}
+
+export function quarterKey(iso: string) {
+  const month = Number(iso.slice(5, 7));
+  const quarter = Math.floor((month - 1) / 3) + 1;
+  return `${iso.slice(0, 4)} Q${quarter}`;
+}
+
 export function renewalWindow(iso: string | null) {
   if (!iso) return "No date" as const;
   const days = daysUntil(iso);

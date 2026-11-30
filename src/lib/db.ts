@@ -226,6 +226,7 @@ export function getDb() {
     ensureColumn(db, "customers", "renewal_story", "TEXT NOT NULL DEFAULT ''");
     ensureColumn(db, "customers", "next_step", "TEXT NOT NULL DEFAULT ''");
     ensureColumn(db, "contacts", "left_on", "TEXT");
+    ensureColumn(db, "notes", "contact_id", "TEXT");
     ensureColumn(db, "renewals", "close_blocker", "TEXT NOT NULL DEFAULT ''");
     ensureColumn(db, "renewals", "decision_maker", "TEXT NOT NULL DEFAULT ''");
     ensureColumn(db, "renewals", "commercial_step", "TEXT NOT NULL DEFAULT ''");

@@ -56,6 +56,14 @@ export function stakeholderSignals(customerIds: string[]): StakeholderSignal[] {
     .all(today) as Array<{ contact_id: string; last_date: string }>) {
     meetingTouch.set(row.contact_id, row.last_date);
   }
+  const noteTouch = new Map<string, string>();
+  for (const row of db
+    .prepare(
+      "SELECT contact_id, MAX(substr(created_at, 1, 10)) AS last_date FROM notes WHERE contact_id IS NOT NULL AND substr(created_at, 1, 10) <= ? GROUP BY contact_id",
+    )
+    .all(today) as Array<{ contact_id: string; last_date: string }>) {
+    noteTouch.set(row.contact_id, row.last_date);
+  }
   const emailTouch = new Map<string, string>();
   for (const row of db
     .prepare(
@@ -80,7 +88,10 @@ export function stakeholderSignals(customerIds: string[]): StakeholderSignal[] {
     email: contact.email,
     role: contact.role,
     leftOn: contact.left_on,
-    lastTouch: latest(meetingTouch.get(contact.id) ?? null, contact.email ? (emailTouch.get(`${contact.customer_id}\0${contact.email.toLowerCase()}`) ?? null) : null),
+    lastTouch: latest(
+      latest(meetingTouch.get(contact.id) ?? null, noteTouch.get(contact.id) ?? null),
+      contact.email ? (emailTouch.get(`${contact.customer_id}\0${contact.email.toLowerCase()}`) ?? null) : null,
+    ),
   }));
 
   const signals: StakeholderSignal[] = [];
@@ -101,7 +112,7 @@ export function stakeholderSignals(customerIds: string[]): StakeholderSignal[] {
         customerId,
         factor: role,
         health: "Needs attention",
-        detail: person.lastTouch ? `No meeting or email with ${person.name} in 21 days` : `No meeting or email with ${person.name}`,
+        detail: person.lastTouch ? `No meeting, note, or email with ${person.name} in 21 days` : `No meeting, note, or email with ${person.name}`,
       });
     }
   }
